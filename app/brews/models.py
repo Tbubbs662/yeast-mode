@@ -2,12 +2,27 @@ from django.db import models # type: ignore
 from decimal import Decimal
 
 from django.contrib.auth.models import User # type: ignore
-from django.core.validators import MinValueValidator # type: ignore
+from django.core.validators import MaxValueValidator, MinValueValidator # type: ignore
 from django.utils import timezone # type: ignore
 
+def percent_field(help_text):
+    return models.DecimalField(
+        max_digits=4, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0')), MaxValueValidator(Decimal('100'))],
+        help_text=help_text,
+    )
+
+
 class Hop(models.Model):
+    BITTERING, AROMA, DUAL = 'bittering', 'aroma', 'dual'
+    PURPOSE_CHOICES = [(BITTERING, 'Bittering'), (AROMA, 'Aroma'), (DUAL, 'Dual purpose')]
+
     name = models.CharField(max_length=200, unique=True)
     description = models.TextField(blank=True)
+    alpha_acid_min = percent_field('Typical low end of alpha acid, in %.')
+    alpha_acid_max = percent_field('Typical high end of alpha acid, in %.')
+    origin = models.CharField(max_length=100, blank=True)
+    purpose = models.CharField(max_length=20, choices=PURPOSE_CHOICES, blank=True)
 
     class Meta:
         ordering = ['name']
@@ -16,8 +31,21 @@ class Hop(models.Model):
         return f"{self.name}"
 
 class Grain(models.Model):
+    BASE, SPECIALTY, ADJUNCT = 'base', 'specialty', 'adjunct'
+    GRAIN_TYPE_CHOICES = [(BASE, 'Base malt'), (SPECIALTY, 'Specialty malt'), (ADJUNCT, 'Adjunct grain')]
+
     name = models.CharField(max_length=200, unique=True)
     description = models.TextField(blank=True)
+    color_lovibond = models.DecimalField(
+        max_digits=5, decimal_places=1, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0'))], help_text='Color in °L.',
+    )
+    potential_gravity = models.DecimalField(
+        max_digits=4, decimal_places=3, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('1')), MaxValueValidator(Decimal('1.050'))],
+        help_text='Gravity of 1 lb in 1 gallon of water, e.g. 1.037.',
+    )
+    grain_type = models.CharField(max_length=20, choices=GRAIN_TYPE_CHOICES, blank=True)
 
     class Meta:
         ordering = ['name']
@@ -26,8 +54,13 @@ class Grain(models.Model):
         return f"{self.name}"
 
 class Adjunct(models.Model):
+    SUGAR, FRUIT, SPICE, OTHER = 'sugar', 'fruit', 'spice', 'other'
+    ADJUNCT_TYPE_CHOICES = [(SUGAR, 'Sugar'), (FRUIT, 'Fruit'), (SPICE, 'Spice'), (OTHER, 'Other')]
+
     name = models.CharField(max_length=200, unique=True)
     description = models.TextField(blank=True)
+    adjunct_type = models.CharField(max_length=20, choices=ADJUNCT_TYPE_CHOICES, blank=True)
+    fermentable = models.BooleanField(null=True, blank=True)
 
     class Meta:
         ordering = ['name']
@@ -36,8 +69,20 @@ class Adjunct(models.Model):
         return f"{self.name}"
 
 class Yeast(models.Model):
+    LOW, MEDIUM, HIGH = 'low', 'medium', 'high'
+    FLOCCULATION_CHOICES = [(LOW, 'Low'), (MEDIUM, 'Medium'), (HIGH, 'High')]
+    DRY, LIQUID = 'dry', 'liquid'
+    FORM_CHOICES = [(DRY, 'Dry'), (LIQUID, 'Liquid')]
+
     name = models.CharField(max_length=200, unique=True)
     description = models.TextField(blank=True)
+    attenuation_min = percent_field('Typical low end of apparent attenuation, in %.')
+    attenuation_max = percent_field('Typical high end of apparent attenuation, in %.')
+    temp_min = models.PositiveSmallIntegerField(null=True, blank=True, help_text='Lowest fermentation temperature, in °F.')
+    temp_max = models.PositiveSmallIntegerField(null=True, blank=True, help_text='Highest fermentation temperature, in °F.')
+    flocculation = models.CharField(max_length=10, choices=FLOCCULATION_CHOICES, blank=True)
+    alcohol_tolerance = percent_field('Approximate alcohol tolerance, in % ABV.')
+    form = models.CharField(max_length=10, choices=FORM_CHOICES, blank=True)
 
     class Meta:
         ordering = ['name']
