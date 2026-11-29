@@ -1,5 +1,6 @@
 from django.test import TestCase # type: ignore
 import importlib
+from datetime import date
 
 from django.apps import apps as django_apps # type: ignore
 from decimal import Decimal
@@ -277,6 +278,65 @@ class RecipeFormPostMixin:
                 for key, value in row.items():
                     data[f'{prefix}-{i}-{key}'] = value
         return data
+
+
+class GravityValidationTest(RecipeFormPostMixin, TestCase):
+    """Gravities must be 0.990-1.200, and FG can't be higher than OG."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username='brewer', password='brewer123')
+        self.client.force_login(self.owner)
+        self.recipe = Recipe.objects.create(name='Pale Ale', owner=self.owner)
+
+    def recipe_with(self, og=None, fg=None):
+        return Recipe(name='Test', owner=self.owner, target_gravity=og, target_final_gravity=fg)
+
+    def session_with(self, og=None, fg=None):
+        return BrewSession(recipe=self.recipe, brew_date=date(2026, 11, 1),
+                           original_gravity=og, final_gravity=fg)
+
+    def test_out_of_range_gravity_is_rejected(self):
+        for build in (self.recipe_with, self.session_with):
+            for value in ('60', '0.5', '0.989', '1.201'):
+                for field, kwargs in (('og', {'og': Decimal(value)}), ('fg', {'fg': Decimal(value)})):
+                    with self.subTest(build=build.__name__, value=value, field=field):
+                        with self.assertRaises(ValidationError):
+                            build(**kwargs).full_clean()
+
+    def test_range_limits_are_allowed(self):
+        for build in (self.recipe_with, self.session_with):
+            with self.subTest(build=build.__name__):
+                build(og=Decimal('1.200'), fg=Decimal('0.990')).full_clean()
+
+    def test_fg_higher_than_og_is_rejected_on_fg(self):
+        for build, fg_field in ((self.recipe_with, 'target_final_gravity'), (self.session_with, 'final_gravity')):
+            with self.subTest(build=build.__name__):
+                with self.assertRaises(ValidationError) as raised:
+                    build(og=Decimal('1.010'), fg=Decimal('1.060')).full_clean()
+                self.assertIn(fg_field, raised.exception.message_dict)
+
+    def test_equal_or_partial_gravities_are_allowed(self):
+        for build in (self.recipe_with, self.session_with):
+            for kwargs in ({'og': Decimal('1.050'), 'fg': Decimal('1.050')},
+                           {'og': Decimal('1.050')}, {'fg': Decimal('1.010')}, {}):
+                with self.subTest(build=build.__name__, **{k: str(v) for k, v in kwargs.items()}):
+                    build(**kwargs).full_clean()
+
+    def test_recipe_form_rejects_fg_above_og(self):
+        response = self.client.post('/recipe/new/', self.post_data(
+            name='Backwards', target_gravity='1.010', target_final_gravity='1.060'))
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context['form'].errors.get('target_final_gravity'))
+        self.assertFalse(Recipe.objects.filter(name='Backwards').exists())
+
+    def test_session_form_rejects_fg_above_og(self):
+        response = self.client.post(f'/recipe/{self.recipe.pk}/session/new/', {
+            'batch_number': '1', 'status': 'fermenting', 'brew_date': '2026-11-01',
+            'original_gravity': '1.010', 'final_gravity': '1.060', 'notes': '',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context['form'].errors.get('final_gravity'))
+        self.assertFalse(BrewSession.objects.filter(recipe=self.recipe).exists())
 
 
 class RecipeHopFormViewTest(RecipeFormPostMixin, TestCase):

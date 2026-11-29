@@ -2,6 +2,7 @@ from django.db import models # type: ignore
 from decimal import Decimal
 
 from django.contrib.auth.models import User # type: ignore
+from django.core.exceptions import ValidationError # type: ignore
 from django.core.validators import MaxValueValidator, MinValueValidator # type: ignore
 from django.utils import timezone # type: ignore
 
@@ -11,6 +12,19 @@ def percent_field(help_text):
         validators=[MinValueValidator(Decimal('0')), MaxValueValidator(Decimal('100'))],
         help_text=help_text,
     )
+
+
+def gravity_field():
+    return models.DecimalField(
+        max_digits=5, decimal_places=3, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0.990')), MaxValueValidator(Decimal('1.200'))],
+    )
+
+
+def check_fg_not_above_og(og, fg, fg_field):
+    """Raise on the FG field when both gravities are set and FG is higher."""
+    if og is not None and fg is not None and fg > og:
+        raise ValidationError({fg_field: 'Final gravity can’t be higher than original gravity.'})
 
 
 class Hop(models.Model):
@@ -105,8 +119,8 @@ class Recipe(models.Model):
 
     name = models.CharField(max_length=200)
     brew_type = models.CharField(max_length=20, choices=BREW_TYPE_CHOICES, default=BEER)
-    target_gravity = models.DecimalField(max_digits=5, decimal_places=3, null=True, blank=True)
-    target_final_gravity = models.DecimalField(max_digits=5, decimal_places=3, null=True, blank=True)
+    target_gravity = gravity_field()
+    target_final_gravity = gravity_field()
     style = models.CharField(max_length=100, blank=True)
     description = models.TextField(blank=True)
     notes = models.TextField(blank=True)
@@ -133,6 +147,9 @@ class Recipe(models.Model):
         """One more than the highest batch number logged for this recipe."""
         highest = self.sessions.aggregate(models.Max('batch_number'))['batch_number__max']
         return (highest or 0) + 1
+
+    def clean(self):
+        check_fg_not_above_og(self.target_gravity, self.target_final_gravity, 'target_final_gravity')
 
     @property
     def abv(self):
@@ -267,13 +284,16 @@ class BrewSession(models.Model):
     batch_number = models.PositiveIntegerField(default=1)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=FERMENTING)
     brew_date = models.DateField()
-    original_gravity = models.DecimalField(max_digits=5, decimal_places=3, null=True, blank=True)
-    final_gravity = models.DecimalField(max_digits=5, decimal_places=3, null=True, blank=True)
+    original_gravity = gravity_field()
+    final_gravity = gravity_field()
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     # When the batch entered its current status. Kept up to date by save().
     status_changed_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    def clean(self):
+        check_fg_not_above_og(self.original_gravity, self.final_gravity, 'final_gravity')
 
     def save(self, *args, **kwargs):
         if self.pk is not None:
