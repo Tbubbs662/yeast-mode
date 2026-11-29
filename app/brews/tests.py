@@ -121,6 +121,62 @@ class IngredientSeedTest(TestCase):
         self.assertEqual(names, sorted(names))
 
 
+class IngredientPropertiesTest(TestCase):
+    """The brewing property fields and the 0010 data migration that fills them."""
+
+    def setUp(self):
+        self.migration = importlib.import_module('brews.migrations.0010_seed_ingredient_properties')
+
+    def test_properties_are_optional(self):
+        for model in (Hop, Grain, Yeast, Adjunct):
+            with self.subTest(model=model.__name__):
+                ingredient = model(name='My custom ingredient')
+                ingredient.full_clean()
+                ingredient.save()
+
+    def test_seed_fills_typical_values(self):
+        cascade = Hop.objects.get(name='Cascade')
+        self.assertEqual((cascade.alpha_acid_min, cascade.alpha_acid_max), (Decimal('4.5'), Decimal('7.0')))
+        self.assertEqual(cascade.purpose, Hop.AROMA)
+        two_row = Grain.objects.get(name='2-Row Pale Malt')
+        self.assertEqual(two_row.potential_gravity, Decimal('1.037'))
+        self.assertEqual(two_row.grain_type, Grain.BASE)
+        us05 = Yeast.objects.get(name='SafAle US-05')
+        self.assertEqual(us05.form, Yeast.DRY)
+        self.assertEqual(us05.attenuation_min, Decimal('78'))
+        self.assertIs(Adjunct.objects.get(name='Lactose').fermentable, False)
+        self.assertIs(Adjunct.objects.get(name='Honey').fermentable, True)
+
+    def test_seed_covers_every_seeded_ingredient(self):
+        seed = importlib.import_module('brews.migrations.0006_seed_ingredients')
+        for seeded, values in [
+            (seed.HOPS, self.migration.HOPS), (seed.GRAINS, self.migration.GRAINS),
+            (seed.YEASTS, self.migration.YEASTS), (seed.ADJUNCTS, self.migration.ADJUNCTS),
+        ]:
+            self.assertEqual({name for name, _ in seeded}, set(values))
+
+    def test_seed_keeps_existing_values(self):
+        Hop.objects.filter(name='Cascade').update(alpha_acid_min=Decimal('5.8'), origin='')
+        self.migration.fill_properties(django_apps, None)
+        cascade = Hop.objects.get(name='Cascade')
+        self.assertEqual(cascade.alpha_acid_min, Decimal('5.8'))
+        self.assertEqual(cascade.origin, 'United States')
+
+    def test_seed_keeps_user_set_false(self):
+        Adjunct.objects.filter(name='Honey').update(fermentable=False)
+        self.migration.fill_properties(django_apps, None)
+        self.assertIs(Adjunct.objects.get(name='Honey').fermentable, False)
+
+    def test_seed_ignores_unknown_ingredients(self):
+        Hop.objects.create(name='Homegrown')
+        self.migration.fill_properties(django_apps, None)
+        self.assertIsNone(Hop.objects.get(name='Homegrown').alpha_acid_min)
+
+    def test_percent_out_of_range_is_invalid(self):
+        with self.assertRaises(ValidationError):
+            Hop(name='Bad', alpha_acid_max=Decimal('101')).full_clean()
+
+
 class RecipeIngredientAmountTest(TestCase):
     def setUp(self):
         owner = User.objects.create_user(username='brewer', password='brewer123')
