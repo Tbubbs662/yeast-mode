@@ -1630,3 +1630,14 @@ class DashboardStatsTest(TestCase):
         self.assertContains(response, 'No batches brewed in the last 12 months.')
         self.assertNotContains(response, 'id="activity-chart"')
         self.assertNotContains(response, 'chart.umd.min.js')
+
+
+class TimeZoneTest(TestCase):
+    def test_today_is_eastern_not_utc(self):
+        import datetime
+        from unittest import mock
+        from django.utils import timezone # type: ignore
+        # 01:00 UTC on Jul 15 is still 9pm on Jul 14 for an Eastern brewer.
+        late_evening = datetime.datetime(2026, 7, 15, 1, tzinfo=datetime.timezone.utc)
+        with mock.patch('django.utils.timezone.now', return_value=late_evening):
+            self.assertEqual(timezone.localdate(), date(2026, 7, 14))
