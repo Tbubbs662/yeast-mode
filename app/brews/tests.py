@@ -2090,7 +2090,8 @@ class RecipeEstimatesLiveTest(RecipeFormPostMixin, TestCase):
         response = self.client.get(self.reverse('recipe_create'))
         self.assertContains(response, f'data-estimate-url="{self.new_url}"')
         self.assertContains(response, 'data-estimates')
-        self.assertContains(response, 'brews/js/recipe-estimates.js')
+        from django.templatetags.static import static # type: ignore
+        self.assertContains(response, f'<script src="{static("brews/js/recipe-estimates.js")}"></script>')
         self.assertTiles(response, self.DASHES)
 
     def test_edit_form_shows_saved_estimates_and_endpoint(self):
