@@ -21,7 +21,8 @@
         const request = ++latest;
         fetch(form.dataset.estimateUrl, { method: 'POST', body: new FormData(form) })
             .then(function (response) {
-                if (!response.ok) throw new Error(`Estimate request failed: ${response.status}`);
+                // A redirect means the session expired: don't swap the login page in.
+                if (!response.ok || response.redirected) throw new Error(`Estimate request failed: ${response.status}`);
                 return response.text();
             })
             .then(function (html) {
