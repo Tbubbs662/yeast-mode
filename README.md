@@ -54,6 +54,12 @@ After initial setup, you can use `./dev.sh` to start the app each time. (dev.sh 
 
 Settings come from environment variables. `docker-compose.yml` sets them all for local development, so you only need these when running the app somewhere else.
 
+To open the dev app from another device on your network, put your machine's IP in a `.env` file next to `docker-compose.yml` (it is git-ignored), then run `docker compose up -d`:
+
+```
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,192.168.1.50
+```
+
 | Variable | Required | Default | Notes |
 |---|---|---|---|
 | `DATABASE_URL` | Yes | none | e.g. `postgres://user:password@host:5432/yeastmode` |
