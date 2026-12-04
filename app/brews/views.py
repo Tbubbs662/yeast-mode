@@ -8,7 +8,7 @@ from django.templatetags.static import static # type: ignore
 from django.urls import reverse # type: ignore
 from .attention import needs_attention
 from .stats import dashboard_stats, monthly_activity
-from .models import BrewSession, Recipe, RecipeAdjunct, RecipeGrain, RecipeHop
+from .models import ABV_FACTOR, BrewSession, Recipe, RecipeAdjunct, RecipeGrain, RecipeHop
 from .forms import RecipeForm, RecipeAdjunctFormSet, RecipeGrainFormSet, RecipeHopFormSet, BrewSessionForm
 from django.contrib.auth.forms import UserCreationForm # type: ignore
 from django.contrib.auth import login # type: ignore
@@ -67,7 +67,7 @@ def recipe_list(request):
     recipes = all_recipes.annotate(
         batch_count=Count('sessions'),
         abv_value=ExpressionWrapper(
-            (F('target_gravity') - F('target_final_gravity')) * 131.25,
+            (F('target_gravity') - F('target_final_gravity')) * ABV_FACTOR,
             output_field=DecimalField(),
         ),
     )
