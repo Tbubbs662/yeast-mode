@@ -113,3 +113,14 @@ class BrewSessionForm(forms.ModelForm):
             'final_gravity': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.001'}),
             'notes': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
         }
+
+    def clean_batch_number(self):
+        # The model constraint can't check this itself: recipe isn't a form field.
+        number = self.cleaned_data['batch_number']
+        recipe = self.instance.recipe
+        if recipe.sessions.exclude(pk=self.instance.pk).filter(batch_number=number).exists():
+            raise forms.ValidationError(
+                f'Batch #{number} already exists for this recipe. '
+                f'The next free number is {recipe.next_batch_number}.'
+            )
+        return number

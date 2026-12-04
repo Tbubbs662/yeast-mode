@@ -183,11 +183,9 @@ def recipe_delete(request,recipe_pk):
 def session_create(request, recipe_pk):
     recipe = get_object_or_404(Recipe, pk=recipe_pk, owner=request.user)
     if request.method == 'POST':
-        form = BrewSessionForm(request.POST)
+        form = BrewSessionForm(request.POST, instance=BrewSession(recipe=recipe))
         if form.is_valid():
-            session = form.save(commit=False)
-            session.recipe = recipe
-            session.save()
+            form.save()
             messages.success(request, f'Brew session logged for "{recipe.name}"!')
             return redirect('recipe_detail', pk=recipe.pk)
     else:

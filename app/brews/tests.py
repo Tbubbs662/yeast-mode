@@ -925,8 +925,8 @@ class StatusChangedAtBackfillTest(TestCase):
         migration = importlib.import_module('brews.migrations.0008_brewsession_status_changed_at')
         user = User.objects.create_user(username='brewer', password='brewer-pass-123')
         recipe = Recipe.objects.create(name='Saison', owner=user)
-        fermenting = BrewSession.objects.create(recipe=recipe, status='fermenting', brew_date='2026-07-14')
-        ready = BrewSession.objects.create(recipe=recipe, status='ready', brew_date='2026-07-14')
+        fermenting = BrewSession.objects.create(recipe=recipe, batch_number=1, status='fermenting', brew_date='2026-07-14')
+        ready = BrewSession.objects.create(recipe=recipe, batch_number=2, status='ready', brew_date='2026-07-14')
 
         migration.backfill_status_changed_at(django_apps, None)
 
@@ -952,7 +952,8 @@ class NeedsAttentionTest(TestCase):
         import datetime
         from django.utils import timezone # type: ignore
         session = BrewSession.objects.create(
-            recipe=self.recipe, status=status, brew_date=self.days_ago(brewed_days_ago),
+            recipe=self.recipe, batch_number=self.recipe.next_batch_number,
+            status=status, brew_date=self.days_ago(brewed_days_ago),
         )
         if status_days_ago is not None:
             changed = datetime.datetime.combine(
@@ -1024,6 +1025,7 @@ class BrewCardTest(TestCase):
         self.client.force_login(self.user)
 
     def make(self, status='fermenting', brewed_days_ago=9, **fields):
+        fields.setdefault('batch_number', self.recipe.next_batch_number)
         session = BrewSession.objects.create(
             recipe=self.recipe, status=status, brew_date=self.days_ago(brewed_days_ago), **fields,
         )
@@ -1543,7 +1545,8 @@ class DashboardStatsTest(TestCase):
         self.stout = make_recipe('Stout', 'beer')
         self.mead = make_recipe('Mead', 'mead')
         self.batch = lambda recipe, date, og=None, fg=None: BrewSession.objects.create(
-            recipe=recipe, brew_date=date, original_gravity=og, final_gravity=fg)
+            recipe=recipe, batch_number=recipe.next_batch_number, brew_date=date,
+            original_gravity=og, final_gravity=fg)
 
         other = User.objects.create_user(username='other', password='other-pass-123')
         theirs = Recipe.objects.create(owner=other, name='Not mine', brew_type='cider')
@@ -1658,3 +1661,54 @@ class SeedDataCommandTest(TestCase):
     def test_creates_demo_user_with_debug(self):
         call_command('create_seed_data', stdout=io.StringIO())
         self.assertTrue(User.objects.filter(username='demoUser').exists())
+
+
+class BatchNumberUniqueTest(TestCase):
+    """A recipe can't have two batches with the same number (#102)."""
+
+    def setUp(self):
+        from django.urls import reverse # type: ignore
+        self.reverse = reverse
+        self.user = User.objects.create_user(username='brewer', password='brewer-pass-123')
+        self.client.force_login(self.user)
+        self.ipa = Recipe.objects.create(owner=self.user, name='Hazy IPA')
+        self.stout = Recipe.objects.create(owner=self.user, name='Stout')
+        self.first = BrewSession.objects.create(recipe=self.ipa, batch_number=1, brew_date='2026-03-01')
+        self.second = BrewSession.objects.create(recipe=self.ipa, batch_number=2, brew_date='2026-04-01')
+
+    def post_data(self, batch_number):
+        return {'batch_number': batch_number, 'status': 'fermenting', 'brew_date': '2026-11-01'}
+
+    def test_create_duplicate_shows_error(self):
+        response = self.client.post(self.reverse('session_create', args=[self.ipa.pk]), self.post_data(1))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['form'].errors['batch_number'],
+                         ['Batch #1 already exists for this recipe. The next free number is 3.'])
+        self.assertEqual(BrewSession.objects.count(), 2)
+
+    def test_edit_to_duplicate_shows_error(self):
+        response = self.client.post(self.reverse('session_edit', args=[self.second.pk]), self.post_data(1))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['form'].errors['batch_number'],
+                         ['Batch #1 already exists for this recipe. The next free number is 3.'])
+        self.second.refresh_from_db()
+        self.assertEqual(self.second.batch_number, 2)
+        self.assertEqual(self.second.status, 'fermenting')
+        self.assertEqual(str(self.second.brew_date), '2026-04-01')
+
+    def test_edit_keeping_own_number_works(self):
+        data = self.post_data(2) | {'status': 'ready'}
+        response = self.client.post(self.reverse('session_edit', args=[self.second.pk]), data)
+        self.assertRedirects(response, self.reverse('session_detail', args=[self.second.pk]))
+        self.second.refresh_from_db()
+        self.assertEqual((self.second.batch_number, self.second.status), (2, 'ready'))
+
+    def test_same_number_on_other_recipe_allowed(self):
+        response = self.client.post(self.reverse('session_create', args=[self.stout.pk]), self.post_data(1))
+        self.assertRedirects(response, self.reverse('recipe_detail', args=[self.stout.pk]))
+        self.assertEqual(self.stout.sessions.get().batch_number, 1)
+
+    def test_database_rejects_duplicate(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                BrewSession.objects.create(recipe=self.ipa, batch_number=1, brew_date='2026-05-01')
