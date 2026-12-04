@@ -7,7 +7,7 @@ from django.db.models.functions import Lower # type: ignore
 from django.templatetags.static import static # type: ignore
 from django.urls import reverse # type: ignore
 from .attention import needs_attention
-from .calculations import recipe_estimates
+from .calculations import estimates_for, recipe_estimates
 from .stats import dashboard_stats, monthly_activity
 from .models import ABV_FACTOR, BrewSession, Recipe, RecipeAdjunct, RecipeGrain, RecipeHop
 from .forms import RecipeForm, RecipeAdjunctFormSet, RecipeGrainFormSet, RecipeHopFormSet, BrewSessionForm
@@ -119,21 +119,47 @@ INGREDIENT_SECTIONS = [
     ('adjuncts', RecipeAdjunctFormSet, 'Adjuncts', 'Add adjunct', 'Sugars, fruit, spices and other additions.'),
 ]
 
-def recipe_form_view(request, recipe, title, success_message, cancel_url):
+# Recipe form fields the estimates depend on.
+ESTIMATE_FIELDS = ('batch_size', 'batch_unit', 'efficiency', 'boil_time', 'yeast')
+NO_ESTIMATES = dict.fromkeys(['og', 'fg', 'abv', 'ibu', 'srm'])
+
+def recipe_formsets(data, recipe):
+    """The three ingredient formsets, in INGREDIENT_SECTIONS order."""
+    return [formset_class(data, instance=recipe, prefix=prefix) for prefix, formset_class, *_ in INGREDIENT_SECTIONS]
+
+def submitted_estimates(form, formsets):
+    """Estimates from bound recipe form data, without saving anything.
+
+    All None if an estimate input or a kept ingredient row is invalid, so
+    a half-typed row never shows as a misleadingly low number.
+    """
+    form.is_valid()
+    if any(name in form.errors for name in ESTIMATE_FIELDS):
+        return NO_ESTIMATES
+    if not all([formset.is_valid() for formset in formsets]):
+        return NO_ESTIMATES
+    # Unchanged empty extra rows have empty cleaned_data; removed rows have DELETE ticked.
+    grains, hops, adjuncts = (
+        [f.instance for f in formset.forms if f.cleaned_data and not f.cleaned_data.get('DELETE')]
+        for formset in formsets
+    )
+    return estimates_for(form.instance, grains, hops, adjuncts)
+
+def recipe_form_view(request, recipe, title, success_message, cancel_url, estimate_url):
     """Shared create/edit handling for a recipe and its ingredient formsets."""
     data = request.POST if request.method == 'POST' else None
     form = RecipeForm(data, instance=recipe)
+    formsets = recipe_formsets(data, recipe)
     sections = [
         {
-            'formset': formset_class(data, instance=recipe, prefix=prefix),
+            'formset': formset,
             'kind': prefix,
             'title': heading,
             'add_label': add_label,
             'help': help_text,
         }
-        for prefix, formset_class, heading, add_label, help_text in INGREDIENT_SECTIONS
+        for formset, (prefix, _, heading, add_label, help_text) in zip(formsets, INGREDIENT_SECTIONS)
     ]
-    formsets = [section['formset'] for section in sections]
 
     if request.method == 'POST':
         # Validate everything (not short-circuiting) so every error shows at once.
@@ -146,13 +172,33 @@ def recipe_form_view(request, recipe, title, success_message, cancel_url):
                     formset.save()
             messages.success(request, success_message.format(name=recipe.name))
             return redirect('recipe_detail', pk=recipe.pk)
+        estimates = submitted_estimates(form, formsets)
+    else:
+        estimates = recipe_estimates(recipe) if recipe.pk else NO_ESTIMATES
 
     return render(request, 'brews/recipe_form.html', {
         'form': form,
         'ingredient_sections': sections,
         'title': title,
         'cancel_url': cancel_url,
+        'estimate_url': estimate_url,
+        'estimates': estimates,
     })
+
+@login_required
+@require_POST
+def recipe_estimate(request, recipe_pk=None):
+    """Estimates for the recipe form's current values, as the estimates partial.
+
+    The recipe form posts here as the user types. Nothing is saved.
+    """
+    if recipe_pk is None:
+        recipe = Recipe(owner=request.user)
+    else:
+        recipe = get_object_or_404(Recipe, pk=recipe_pk, owner=request.user)
+    form = RecipeForm(request.POST, instance=recipe)
+    estimates = submitted_estimates(form, recipe_formsets(request.POST, recipe))
+    return render(request, 'brews/partials/recipe_estimates.html', {'estimates': estimates})
 
 @login_required
 def recipe_create(request):
@@ -160,6 +206,7 @@ def recipe_create(request):
         request, Recipe(owner=request.user), 'New Recipe',
         'Recipe "{name}" created successfully!',
         cancel_url=reverse('recipe_list'),
+        estimate_url=reverse('recipe_estimate'),
     )
 
 @login_required
@@ -169,6 +216,7 @@ def recipe_edit(request, recipe_pk):
         request, recipe, recipe.name,
         'Recipe "{name}" has been updated successfully!',
         cancel_url=reverse('recipe_detail', args=[recipe.pk]),
+        estimate_url=reverse('recipe_estimate', args=[recipe.pk]),
     )
 
 @login_required

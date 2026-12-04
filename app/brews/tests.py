@@ -1988,3 +1988,119 @@ class RecipeEstimatesDetailTest(TestCase):
                 CaptureQueriesContext(connection) as stubbed:
             self.client.get(url)
         self.assertEqual(len(real), len(stubbed))
+
+
+class RecipeEstimatesLiveTest(RecipeFormPostMixin, TestCase):
+    """Live estimates on the recipe form and its estimate endpoint (#38)."""
+
+    REFERENCE = ('1.061', '1.015', '6.04%', '36', '8.2 SRM')
+    DASHES = ('—',) * 5
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(username='brewer', password='brewer-pass-123')
+        cls.two_row = Grain.objects.create(name='Test Two-row', potential_gravity=Decimal('1.037'), color_lovibond=Decimal('2'))
+        cls.c40 = Grain.objects.create(name='Test Crystal 40', potential_gravity=Decimal('1.034'), color_lovibond=Decimal('40'))
+        cls.hop_a = Hop.objects.create(name='Test Hop A', alpha_acid_min=Decimal('9'), alpha_acid_max=Decimal('11'))
+        cls.hop_b = Hop.objects.create(name='Test Hop B', alpha_acid_min=Decimal('5.5'), alpha_acid_max=Decimal('6.5'))
+        cls.yeast = Yeast.objects.create(name='Test Yeast', attenuation_min=Decimal('74'), attenuation_max=Decimal('78'))
+
+    def setUp(self):
+        from django.urls import reverse # type: ignore
+        self.reverse = reverse
+        self.new_url = reverse('recipe_estimate')
+        self.client.force_login(self.user)
+
+    def grains(self, amount='10'):
+        return [{'grain': str(self.two_row.pk), 'amount': amount, 'unit': 'lb'},
+                {'grain': str(self.c40.pk), 'amount': '1', 'unit': 'lb'}]
+
+    def hops(self):
+        return [{'hop': str(self.hop_a.pk), 'amount': '1', 'unit': 'oz', 'use': 'boil', 'time': '60'},
+                {'hop': str(self.hop_b.pk), 'amount': '0.5', 'unit': 'oz', 'use': 'boil', 'time': '15'}]
+
+    def data(self, grains=None, hops=None, **fields):
+        recipe_fields = {'batch_size': '5', 'batch_unit': 'gal', 'efficiency': '75', 'boil_time': '60',
+                         'yeast': str(self.yeast.pk), 'yeast_amount': '', **fields}
+        return self.post_data(grains=self.grains() if grains is None else grains,
+                              hops=self.hops() if hops is None else hops, **recipe_fields)
+
+    def assertTiles(self, response, values):
+        for label, value in zip(('Est. OG', 'Est. FG', 'Est. ABV', 'Est. IBU', 'Est. Color'), values):
+            with self.subTest(label=label):
+                self.assertContains(response, f'<div class="stat"><span class="stat-label">{label}</span>'
+                                              f'<span class="stat-value">{value}</span></div>', html=True)
+
+    def counts(self):
+        return (Recipe.objects.count(), RecipeGrain.objects.count(), RecipeHop.objects.count(),
+                list(RecipeGrain.objects.order_by('pk').values_list('amount', flat=True)))
+
+    def saved_recipe(self, owner=None):
+        recipe = Recipe.objects.create(name='Saved', owner=owner or self.user, batch_size=Decimal('5'),
+                                       batch_unit='gal', efficiency=Decimal('75'), boil_time=60, yeast=self.yeast)
+        rows = [RecipeGrain.objects.create(recipe=recipe, grain=self.two_row, amount=Decimal('10'), unit='lb'),
+                RecipeGrain.objects.create(recipe=recipe, grain=self.c40, amount=Decimal('1'), unit='lb'),
+                RecipeHop.objects.create(recipe=recipe, hop=self.hop_a, amount=Decimal('1'), unit='oz', use='boil', time=60),
+                RecipeHop.objects.create(recipe=recipe, hop=self.hop_b, amount=Decimal('0.5'), unit='oz', use='boil', time=15)]
+        return recipe, rows
+
+    def test_new_data_gives_reference_values_and_writes_nothing(self):
+        before = self.counts()
+        response = self.client.post(self.new_url, self.data())
+        self.assertEqual(response.status_code, 200)
+        self.assertTiles(response, self.REFERENCE)
+        self.assertEqual(self.counts(), before)
+
+    def test_blank_name_still_estimates(self):
+        self.assertTiles(self.client.post(self.new_url, self.data(name='')), self.REFERENCE)
+
+    def test_invalid_row_gives_dashes(self):
+        grains = self.grains() + [{'grain': str(self.two_row.pk), 'amount': 'abc', 'unit': 'lb'}]
+        self.assertTiles(self.client.post(self.new_url, self.data(grains=grains)), self.DASHES)
+
+    def test_invalid_batch_size_gives_dashes(self):
+        self.assertTiles(self.client.post(self.new_url, self.data(batch_size='abc')), self.DASHES)
+
+    def test_edit_uses_changed_amount_and_ignores_deleted_row(self):
+        recipe, (g1, g2, h1, h2) = self.saved_recipe()
+        grains = [{'id': str(g1.pk), **self.grains(amount='12')[0]}, {'id': str(g2.pk), **self.grains()[1]}]
+        hops = [{'id': str(h1.pk), **self.hops()[0]}, {'id': str(h2.pk), **self.hops()[1], 'DELETE': 'on'}]
+        before = self.counts()
+        response = self.client.post(self.reverse('recipe_estimate', args=[recipe.pk]),
+                                    self.data(grains=grains, hops=hops, initial=2, grain_initial=2))
+        self.assertEqual(response.status_code, 200)
+        self.assertTiles(response, ('1.072', '1.017', '7.22%', '28', '8.6 SRM'))
+        self.assertEqual(self.counts(), before)
+
+    def test_other_users_recipe_is_404(self):
+        other = User.objects.create_user(username='other', password='other-pass-123')
+        recipe, _ = self.saved_recipe(owner=other)
+        response = self.client.post(self.reverse('recipe_estimate', args=[recipe.pk]), self.data())
+        self.assertEqual(response.status_code, 404)
+
+    def test_get_is_405(self):
+        self.assertEqual(self.client.get(self.new_url).status_code, 405)
+
+    def test_login_required(self):
+        self.client.logout()
+        response = self.client.post(self.new_url, self.data())
+        self.assertRedirects(response, f"{self.reverse('login')}?next={self.new_url}", fetch_redirect_response=False)
+
+    def test_create_form_shows_dashes_and_endpoint(self):
+        response = self.client.get(self.reverse('recipe_create'))
+        self.assertContains(response, f'data-estimate-url="{self.new_url}"')
+        self.assertContains(response, 'data-estimates')
+        self.assertContains(response, 'brews/js/recipe-estimates.js')
+        self.assertTiles(response, self.DASHES)
+
+    def test_edit_form_shows_saved_estimates_and_endpoint(self):
+        recipe, _ = self.saved_recipe()
+        response = self.client.get(self.reverse('recipe_edit', args=[recipe.pk]))
+        self.assertContains(response, f'data-estimate-url="{self.reverse("recipe_estimate", args=[recipe.pk])}"')
+        self.assertTiles(response, self.REFERENCE)
+
+    def test_failed_save_shows_submitted_estimates(self):
+        response = self.client.post(self.reverse('recipe_create'), self.data(name=''))
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Recipe.objects.exists())
+        self.assertTiles(response, self.REFERENCE)

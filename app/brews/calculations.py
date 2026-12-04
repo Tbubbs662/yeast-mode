@@ -76,12 +76,20 @@ def _srm(gallons, grains):
 
 
 def recipe_estimates(recipe):
-    """Estimated og, fg, abv, ibu and srm for a recipe; None where unknown."""
-    gallons = None if recipe.batch_size is None else float(recipe.batch_size) * GALLONS[recipe.batch_unit]
+    """Estimates for a saved recipe and its saved ingredients."""
     # .all() so a view's prefetched ingredient lists are reused.
-    grains = list(recipe.grain_bill.all())
-    adjuncts = list(recipe.adjunct_additions.all())
-    hops = list(recipe.hop_additions.all())
+    return estimates_for(
+        recipe, list(recipe.grain_bill.all()), list(recipe.hop_additions.all()), list(recipe.adjunct_additions.all()),
+    )
+
+
+def estimates_for(recipe, grains, hops, adjuncts):
+    """Estimated og, fg, abv, ibu and srm; None where unknown.
+
+    Takes plain lists of (possibly unsaved) RecipeGrain, RecipeHop and
+    RecipeAdjunct objects, so the recipe form can estimate unsaved edits.
+    """
+    gallons = None if recipe.batch_size is None else float(recipe.batch_size) * GALLONS[recipe.batch_unit]
 
     og = _original_gravity(recipe, gallons, grains, adjuncts)
     fg = _final_gravity(recipe, og)

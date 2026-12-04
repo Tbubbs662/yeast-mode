@@ -7,7 +7,7 @@
 <div class="card form-card{% if ingredient_sections %} form-card-wide{% endif %}">
     <div class="card-body p-4 p-md-5">
         <h1 class="h3 mb-4">{{ title }}</h1>
-        <form method="post">
+        <form method="post"{% if estimate_url %} data-estimate-url="{{ estimate_url }}"{% endif %}>
             {% csrf_token %}
             {% include "brews/partials/form_fields.html" with fields=form.main_fields %}
 
@@ -17,6 +17,10 @@
 
             {% if form.yeast_fields %}
                 {% include "brews/partials/yeast_section.html" %}
+            {% endif %}
+
+            {% if estimate_url %}
+                <div data-estimates>{% include "brews/partials/recipe_estimates.html" %}</div>
             {% endif %}
 
             <div class="form-actions">
@@ -31,5 +35,8 @@
 {% block scripts %}
     {% if ingredient_sections %}
         <script src="{% static 'brews/js/formsets.js' %}"></script>
+    {% endif %}
+    {% if estimate_url %}
+        <script src="{% static 'brews/js/recipe-estimates.js' %}"></script>
     {% endif %}
 {% endblock %}

@@ -27,18 +27,7 @@
     <div class="stat"><span class="stat-label">Batches</span><span class="stat-value">{{ recipe.sessions.count }}</span></div>
 </div>
 
-<p class="text-muted small mb-2">Estimated from ingredients</p>
-<div class="stat-grid mb-4">
-    <div class="stat"><span class="stat-label">Est. OG</span><span class="stat-value">{% if estimates.og is not None %}{{ estimates.og }}{% else %}—{% endif %}</span></div>
-    <div class="stat"><span class="stat-label">Est. FG</span><span class="stat-value">{% if estimates.fg is not None %}{{ estimates.fg }}{% else %}—{% endif %}</span></div>
-    <div class="stat"><span class="stat-label">Est. ABV</span><span class="stat-value">{% if estimates.abv is not None %}{{ estimates.abv }}%{% else %}—{% endif %}</span></div>
-    <div class="stat"><span class="stat-label">Est. IBU</span><span class="stat-value">{% if estimates.ibu is not None %}{{ estimates.ibu }}{% else %}—{% endif %}</span></div>
-    <div class="stat"><span class="stat-label">Est. Color</span><span class="stat-value">{% if estimates.srm is not None %}{{ estimates.srm }} SRM{% else %}—{% endif %}</span></div>
-</div>
-{% if None in estimates.values %}
-<p class="text-muted small">— means some data is missing: a batch size, grains, a yeast, or ingredient properties. Recipes with honey, sugar or other fermentable adjuncts can’t be estimated yet.</p>
-{% endif %}
-
+{% include "brews/partials/recipe_estimates.html" %}
 <h2 class="section-title">Ingredients</h2>
 <div class="row g-3 mb-5">
     <div class="col-lg-6">
