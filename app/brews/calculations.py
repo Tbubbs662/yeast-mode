@@ -78,9 +78,10 @@ def _srm(gallons, grains):
 def recipe_estimates(recipe):
     """Estimated og, fg, abv, ibu and srm for a recipe; None where unknown."""
     gallons = None if recipe.batch_size is None else float(recipe.batch_size) * GALLONS[recipe.batch_unit]
-    grains = list(recipe.grain_bill.select_related('grain'))
-    adjuncts = list(recipe.adjunct_additions.select_related('adjunct'))
-    hops = list(recipe.hop_additions.select_related('hop'))
+    # .all() so a view's prefetched ingredient lists are reused.
+    grains = list(recipe.grain_bill.all())
+    adjuncts = list(recipe.adjunct_additions.all())
+    hops = list(recipe.hop_additions.all())
 
     og = _original_gravity(recipe, gallons, grains, adjuncts)
     fg = _final_gravity(recipe, og)

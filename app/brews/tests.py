@@ -1910,3 +1910,81 @@ class RecipeEstimatesTest(TestCase):
         got = self.estimates(grains=[(self.two_row, '10', 'lb'), (self.no_color, '1', 'lb')])
         self.assertIsNone(got['srm'])
         self.assertNotIn(None, [got[k] for k in ('og', 'fg', 'abv', 'ibu')])
+
+
+class RecipeEstimatesDetailTest(TestCase):
+    """The estimates row on the recipe detail page (#38)."""
+
+    HINT = ('— means some data is missing: a batch size, grains, a yeast, or ingredient properties. '
+            'Recipes with honey, sugar or other fermentable adjuncts can’t be estimated yet.')
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(username='brewer', password='brewer-pass-123')
+        cls.two_row = Grain.objects.create(name='Test Two-row', potential_gravity=Decimal('1.037'), color_lovibond=Decimal('2'))
+        cls.c40 = Grain.objects.create(name='Test Crystal 40', potential_gravity=Decimal('1.034'), color_lovibond=Decimal('40'))
+        cls.hop_a = Hop.objects.create(name='Test Hop A', alpha_acid_min=Decimal('9'), alpha_acid_max=Decimal('11'))
+        cls.hop_b = Hop.objects.create(name='Test Hop B', alpha_acid_min=Decimal('5.5'), alpha_acid_max=Decimal('6.5'))
+        cls.yeast = Yeast.objects.create(name='Test Yeast', attenuation_min=Decimal('74'), attenuation_max=Decimal('78'))
+        cls.honey = Adjunct.objects.create(name='Test Honey', fermentable=True)
+
+    def setUp(self):
+        self.client.force_login(self.user)
+
+    def detail_url(self, hops=True, adjunct=False, **fields):
+        from django.urls import reverse # type: ignore
+        recipe = Recipe.objects.create(**{
+            'name': 'Ref', 'owner': self.user, 'batch_size': Decimal('5'), 'batch_unit': 'gal',
+            'efficiency': Decimal('75'), 'boil_time': 60, 'yeast': self.yeast, **fields,
+        })
+        RecipeGrain.objects.create(recipe=recipe, grain=self.two_row, amount=Decimal('10'), unit='lb')
+        RecipeGrain.objects.create(recipe=recipe, grain=self.c40, amount=Decimal('1'), unit='lb')
+        if hops:
+            RecipeHop.objects.create(recipe=recipe, hop=self.hop_a, amount=Decimal('1'), unit='oz', use='boil', time=60)
+            RecipeHop.objects.create(recipe=recipe, hop=self.hop_b, amount=Decimal('0.5'), unit='oz', use='boil', time=15)
+        if adjunct:
+            RecipeAdjunct.objects.create(recipe=recipe, adjunct=self.honey, amount=Decimal('1'), unit='lb')
+        return reverse('recipe_detail', args=[recipe.pk])
+
+    def assertTile(self, response, label, value):
+        self.assertContains(response, f'<div class="stat"><span class="stat-label">{label}</span>'
+                                      f'<span class="stat-value">{value}</span></div>', html=True)
+
+    def test_complete_recipe_shows_all_estimates_and_no_hint(self):
+        response = self.client.get(self.detail_url())
+        self.assertContains(response, 'Estimated from ingredients')
+        for label, value in [('Est. OG', '1.061'), ('Est. FG', '1.015'), ('Est. ABV', '6.04%'),
+                             ('Est. IBU', '36'), ('Est. Color', '8.2 SRM')]:
+            with self.subTest(label=label):
+                self.assertTile(response, label, value)
+        self.assertNotContains(response, self.HINT)
+
+    def test_zero_ibu_shows_zero(self):
+        response = self.client.get(self.detail_url(hops=False))
+        self.assertTile(response, 'Est. IBU', '0')
+        self.assertNotContains(response, self.HINT)
+
+    def test_fermentable_adjunct_shows_dashes_and_hint(self):
+        response = self.client.get(self.detail_url(adjunct=True))
+        for label in ('Est. OG', 'Est. FG', 'Est. ABV', 'Est. IBU'):
+            with self.subTest(label=label):
+                self.assertTile(response, label, '—')
+        self.assertTile(response, 'Est. Color', '8.2 SRM')
+        self.assertContains(response, self.HINT)
+
+    def test_missing_batch_size_shows_dashes_and_hint(self):
+        response = self.client.get(self.detail_url(batch_size=None))
+        for label in ('Est. OG', 'Est. FG', 'Est. ABV', 'Est. IBU', 'Est. Color'):
+            with self.subTest(label=label):
+                self.assertTile(response, label, '—')
+        self.assertContains(response, self.HINT)
+
+    def test_estimates_add_no_queries(self):
+        from unittest import mock
+        url = self.detail_url()
+        with CaptureQueriesContext(connection) as real:
+            self.client.get(url)
+        with mock.patch('brews.views.recipe_estimates', return_value=dict.fromkeys(['og', 'fg', 'abv', 'ibu', 'srm'])), \
+                CaptureQueriesContext(connection) as stubbed:
+            self.client.get(url)
+        self.assertEqual(len(real), len(stubbed))

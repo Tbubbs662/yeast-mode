@@ -7,6 +7,7 @@ from django.db.models.functions import Lower # type: ignore
 from django.templatetags.static import static # type: ignore
 from django.urls import reverse # type: ignore
 from .attention import needs_attention
+from .calculations import recipe_estimates
 from .stats import dashboard_stats, monthly_activity
 from .models import ABV_FACTOR, BrewSession, Recipe, RecipeAdjunct, RecipeGrain, RecipeHop
 from .forms import RecipeForm, RecipeAdjunctFormSet, RecipeGrainFormSet, RecipeHopFormSet, BrewSessionForm
@@ -107,6 +108,7 @@ def recipe_detail(request, pk):
     return render(request, 'brews/recipe_detail.html', {
         'recipe': recipe,
         'hop_schedule': sorted(recipe.hop_additions.all(), key=RecipeHop.schedule_key),
+        'estimates': recipe_estimates(recipe),
     })
 
 # Ingredient sections on the recipe form, in brewing order:
