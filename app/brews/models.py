@@ -292,6 +292,11 @@ class BrewSession(models.Model):
     # When the batch entered its current status. Kept up to date by save().
     status_changed_at = models.DateTimeField(default=timezone.now, editable=False)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['recipe', 'batch_number'], name='unique_batch_number_per_recipe'),
+        ]
+
     def clean(self):
         check_fg_not_above_og(self.original_gravity, self.final_gravity, 'final_gravity')
 
