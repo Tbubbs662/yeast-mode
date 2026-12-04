@@ -1,4 +1,8 @@
 from django.test import TestCase # type: ignore
+import io
+from django.core.management import call_command # type: ignore
+from django.core.management.base import CommandError # type: ignore
+from django.test import override_settings # type: ignore
 import importlib
 from datetime import date
 
@@ -1641,3 +1645,16 @@ class TimeZoneTest(TestCase):
         late_evening = datetime.datetime(2026, 7, 15, 1, tzinfo=datetime.timezone.utc)
         with mock.patch('django.utils.timezone.now', return_value=late_evening):
             self.assertEqual(timezone.localdate(), date(2026, 7, 14))
+
+
+class SeedDataCommandTest(TestCase):
+    @override_settings(DEBUG=False)
+    def test_refuses_to_run_without_debug(self):
+        with self.assertRaises(CommandError):
+            call_command('create_seed_data')
+        self.assertFalse(User.objects.filter(username='demoUser').exists())
+
+    @override_settings(DEBUG=True)
+    def test_creates_demo_user_with_debug(self):
+        call_command('create_seed_data', stdout=io.StringIO())
+        self.assertTrue(User.objects.filter(username='demoUser').exists())

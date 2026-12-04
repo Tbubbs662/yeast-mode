@@ -2,7 +2,8 @@ from datetime import date
 from decimal import Decimal
 
 from django.contrib.auth.models import User  # type: ignore
-from django.core.management.base import BaseCommand  # type: ignore
+from django.conf import settings  # type: ignore
+from django.core.management.base import BaseCommand, CommandError  # type: ignore
 from django.db import transaction  # type: ignore
 
 from brews.models import BrewSession, Recipe
@@ -58,6 +59,10 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        if not settings.DEBUG:
+            raise CommandError(
+                'create_seed_data only runs in development (DEBUG on).'
+            )
         user = self.create_demo_user()
         for recipe_data in DEMO_RECIPES:
             self.create_recipe(user, recipe_data)
