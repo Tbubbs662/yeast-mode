@@ -27,6 +27,17 @@ def check_fg_not_above_og(og, fg, fg_field):
         raise ValidationError({fg_field: 'Final gravity can’t be higher than original gravity.'})
 
 
+def check_ranges(obj, ranges):
+    """Raise on each max field that is lower than its min (both set)."""
+    errors = {}
+    for low, high, message in ranges:
+        lo, hi = getattr(obj, low), getattr(obj, high)
+        if lo is not None and hi is not None and lo > hi:
+            errors[high] = message
+    if errors:
+        raise ValidationError(errors)
+
+
 ABV_FACTOR = 131.25
 
 
@@ -50,6 +61,9 @@ class Hop(models.Model):
 
     class Meta:
         ordering = ['name']
+
+    def clean(self):
+        check_ranges(self, [('alpha_acid_min', 'alpha_acid_max', 'Max alpha acid can’t be lower than min.')])
 
     def __str__(self):
         return f"{self.name}"
@@ -110,6 +124,12 @@ class Yeast(models.Model):
 
     class Meta:
         ordering = ['name']
+
+    def clean(self):
+        check_ranges(self, [
+            ('attenuation_min', 'attenuation_max', 'Max attenuation can’t be lower than min.'),
+            ('temp_min', 'temp_max', 'Max temperature can’t be lower than min.'),
+        ])
 
     def __str__(self):
         return f"{self.name}"

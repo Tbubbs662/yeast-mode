@@ -1712,3 +1712,42 @@ class BatchNumberUniqueTest(TestCase):
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
                 BrewSession.objects.create(recipe=self.ipa, batch_number=1, brew_date='2026-05-01')
+
+
+class IngredientValidationTest(TestCase):
+    """Max can't be below min on hop and yeast ranges (#95)."""
+
+    def errors(self, obj):
+        with self.assertRaises(ValidationError) as caught:
+            obj.clean()
+        return caught.exception.message_dict
+
+    def test_hop_alpha_acid_min_above_max(self):
+        hop = Hop(alpha_acid_min=Decimal('7'), alpha_acid_max=Decimal('4.5'))
+        self.assertEqual(self.errors(hop), {'alpha_acid_max': ['Max alpha acid can’t be lower than min.']})
+
+    def test_yeast_attenuation_min_above_max(self):
+        yeast = Yeast(attenuation_min=Decimal('80'), attenuation_max=Decimal('70'))
+        self.assertEqual(self.errors(yeast), {'attenuation_max': ['Max attenuation can’t be lower than min.']})
+
+    def test_yeast_temp_min_above_max(self):
+        yeast = Yeast(temp_min=70, temp_max=60)
+        self.assertEqual(self.errors(yeast), {'temp_max': ['Max temperature can’t be lower than min.']})
+
+    def test_min_equal_to_max_is_fine(self):
+        Hop(alpha_acid_min=Decimal('5'), alpha_acid_max=Decimal('5')).clean()
+        Yeast(attenuation_min=Decimal('75'), attenuation_max=Decimal('75'), temp_min=65, temp_max=65).clean()
+
+    def test_one_side_blank_is_fine(self):
+        Hop(alpha_acid_min=Decimal('5')).clean()
+        Hop(alpha_acid_max=Decimal('5')).clean()
+        Yeast(attenuation_min=Decimal('75'), temp_max=60).clean()
+        Yeast(attenuation_max=Decimal('75'), temp_min=60).clean()
+
+    def test_seeded_ingredients_are_valid(self):
+        for model in (Hop, Grain, Yeast, Adjunct):
+            rows = model.objects.all()
+            self.assertGreater(rows.count(), 0, model.__name__)
+            for row in rows:
+                with self.subTest(model=model.__name__, name=row.name):
+                    row.full_clean()
