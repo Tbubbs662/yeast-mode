@@ -266,7 +266,8 @@ class RecipeFormPostMixin:
     def post_data(self, hops=(), initial=0, grains=(), adjuncts=(), grain_initial=0, adjunct_initial=0, **recipe_fields):
         data = {
             'name': 'Pale Ale', 'brew_type': 'beer', 'style': '', 'target_gravity': '',
-            'target_final_gravity': '', 'description': '', 'notes': '',
+            'target_final_gravity': '', 'batch_size': '', 'batch_unit': 'gal', 'efficiency': '72',
+            'description': '', 'notes': '',
         }
         data.update(recipe_fields)
         for prefix, rows, initial_forms in (
@@ -1751,3 +1752,56 @@ class IngredientValidationTest(TestCase):
             for row in rows:
                 with self.subTest(model=model.__name__, name=row.name):
                     row.full_clean()
+
+
+class RecipeBatchSizeTest(RecipeFormPostMixin, TestCase):
+    """Batch size, unit and brewhouse efficiency on recipes (#37)."""
+
+    def setUp(self):
+        from django.urls import reverse # type: ignore
+        self.reverse = reverse
+        self.user = User.objects.create_user(username='brewer', password='brewer-pass-123')
+        self.client.force_login(self.user)
+
+    def field_errors(self, **values):
+        recipe = Recipe(name='x', owner=self.user, **values)
+        try:
+            recipe.full_clean()
+        except ValidationError as e:
+            return set(e.message_dict)
+        return set()
+
+    def tile(self, value):
+        return f'<span class="stat-label">Batch size</span><span class="stat-value">{value}</span>'
+
+    def test_new_recipe_defaults(self):
+        recipe = Recipe.objects.create(name='Pale Ale', owner=self.user)
+        recipe.refresh_from_db()
+        self.assertIsNone(recipe.batch_size)
+        self.assertEqual(recipe.batch_unit, 'gal')
+        self.assertEqual(recipe.efficiency, Decimal('72'))
+
+    def test_zero_batch_size_rejected(self):
+        self.assertEqual(self.field_errors(batch_size=Decimal('0')), {'batch_size'})
+
+    def test_efficiency_range(self):
+        for value, errors in (('0', {'efficiency'}), ('101', {'efficiency'}), ('1', set()), ('100', set())):
+            with self.subTest(efficiency=value):
+                self.assertEqual(self.field_errors(efficiency=Decimal(value)), errors)
+
+    def test_create_view_saves_size_unit_and_efficiency(self):
+        self.client.post(self.reverse('recipe_create'), self.post_data(
+            batch_size='19', batch_unit='L', efficiency='65.5'))
+        recipe = Recipe.objects.get(owner=self.user)
+        self.assertEqual((recipe.batch_size, recipe.batch_unit, recipe.efficiency),
+                         (Decimal('19'), 'L', Decimal('65.5')))
+
+    def test_detail_shows_batch_size_tile(self):
+        recipe = Recipe.objects.create(name='Pale Ale', owner=self.user, batch_size=Decimal('5'), batch_unit='gal')
+        response = self.client.get(self.reverse('recipe_detail', args=[recipe.pk]))
+        self.assertContains(response, self.tile('5 gal'), html=True)
+
+    def test_detail_shows_dash_without_batch_size(self):
+        recipe = Recipe.objects.create(name='Pale Ale', owner=self.user)
+        response = self.client.get(self.reverse('recipe_detail', args=[recipe.pk]))
+        self.assertContains(response, self.tile('—'), html=True)
