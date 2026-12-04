@@ -151,6 +151,16 @@ class Recipe(models.Model):
     brew_type = models.CharField(max_length=20, choices=BREW_TYPE_CHOICES, default=BEER)
     target_gravity = gravity_field()
     target_final_gravity = gravity_field()
+    batch_size = models.DecimalField(
+        max_digits=6, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0.01'))],
+    )
+    batch_unit = models.CharField(max_length=3, choices=[('gal', 'gal'), ('L', 'L')], default='gal')
+    efficiency = models.DecimalField(
+        max_digits=4, decimal_places=1, null=True, blank=True, default=Decimal('72'),
+        validators=[MinValueValidator(Decimal('1')), MaxValueValidator(Decimal('100'))],
+        help_text='How much of the grain’s sugar you usually extract. 72% is typical.',
+    )
     style = models.CharField(max_length=100, blank=True)
     description = models.TextField(blank=True)
     notes = models.TextField(blank=True)
@@ -171,6 +181,13 @@ class Recipe(models.Model):
             return ''
         amount = format_amount(self.yeast_amount)
         return f"{amount} pack" if self.yeast_amount == 1 else f"{amount} packs"
+
+    @property
+    def batch_size_display(self):
+        """e.g. '5 gal' or '19 L'; empty when no size is set."""
+        if self.batch_size is None:
+            return ''
+        return f"{format_amount(self.batch_size)} {self.batch_unit}"
 
     @property
     def next_batch_number(self):

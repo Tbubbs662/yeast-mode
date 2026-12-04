@@ -23,6 +23,7 @@
     <div class="stat"><span class="stat-label">Target OG</span><span class="stat-value">{{ recipe.target_gravity|default:"—" }}</span></div>
     <div class="stat"><span class="stat-label">Target FG</span><span class="stat-value">{{ recipe.target_final_gravity|default:"—" }}</span></div>
     <div class="stat"><span class="stat-label">Target ABV</span><span class="stat-value">{% if recipe.abv %}{{ recipe.abv }}%{% else %}—{% endif %}</span></div>
+    <div class="stat"><span class="stat-label">Batch size</span><span class="stat-value">{{ recipe.batch_size_display|default:"—" }}</span></div>
     <div class="stat"><span class="stat-label">Batches</span><span class="stat-value">{{ recipe.sessions.count }}</span></div>
 </div>
 
