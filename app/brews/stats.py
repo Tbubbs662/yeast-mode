@@ -8,9 +8,7 @@ from django.db.models import Avg, Count, DecimalField, ExpressionWrapper, F # ty
 from django.db.models.functions import TruncMonth # type: ignore
 from django.utils import timezone # type: ignore
 
-from .models import BrewSession, Recipe
-
-ABV_FACTOR = 131.25  # same formula as BrewSession.abv
+from .models import ABV_FACTOR, BrewSession, Recipe
 
 
 def _brewed(user, today):

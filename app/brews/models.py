@@ -27,6 +27,16 @@ def check_fg_not_above_og(og, fg, fg_field):
         raise ValidationError({fg_field: 'Final gravity can’t be higher than original gravity.'})
 
 
+ABV_FACTOR = 131.25
+
+
+def abv(og, fg):
+    """ABV from original and final gravity, or None if either is missing."""
+    if og and fg:
+        return round((float(og) - float(fg)) * ABV_FACTOR, 2)
+    return None
+
+
 class Hop(models.Model):
     BITTERING, AROMA, DUAL = 'bittering', 'aroma', 'dual'
     PURPOSE_CHOICES = [(BITTERING, 'Bittering'), (AROMA, 'Aroma'), (DUAL, 'Dual purpose')]
@@ -153,9 +163,7 @@ class Recipe(models.Model):
 
     @property
     def abv(self):
-        if self.target_gravity and self.target_final_gravity:
-            return round((float(self.target_gravity) - float(self.target_final_gravity)) * 131.25, 2)
-        return None
+        return abv(self.target_gravity, self.target_final_gravity)
     
     def __str__(self):
         return self.name
@@ -314,9 +322,7 @@ class BrewSession(models.Model):
 
     @property
     def abv(self):
-        if self.original_gravity and self.final_gravity:
-            return round((float(self.original_gravity) - float(self.final_gravity)) * 131.25, 2)
-        return None
+        return abv(self.original_gravity, self.final_gravity)
 
     def days_since_brewed(self, today=None):
         """0 on brew day; negative for a batch planned in the future."""
