@@ -161,6 +161,9 @@ class Recipe(models.Model):
         validators=[MinValueValidator(Decimal('1')), MaxValueValidator(Decimal('100'))],
         help_text='How much of the grain’s sugar you usually extract. 72% is typical.',
     )
+    boil_time = models.PositiveSmallIntegerField(
+        null=True, blank=True, default=60, help_text='Minutes. Used for the IBU estimate.',
+    )
     style = models.CharField(max_length=100, blank=True)
     description = models.TextField(blank=True)
     notes = models.TextField(blank=True)

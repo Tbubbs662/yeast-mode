@@ -9,11 +9,12 @@ class RecipeForm(forms.ModelForm):
 
     class Meta:
         model = Recipe
-        fields = ['name', 'brew_type', 'style', 'target_gravity', 'target_final_gravity', 'batch_size', 'batch_unit', 'efficiency', 'description', 'notes', 'yeast', 'yeast_amount']
+        fields = ['name', 'brew_type', 'style', 'target_gravity', 'target_final_gravity', 'batch_size', 'batch_unit', 'efficiency', 'boil_time', 'description', 'notes', 'yeast', 'yeast_amount']
         labels = {
             'batch_size': 'Batch size',
             'batch_unit': 'Unit',
             'efficiency': 'Efficiency (%)',
+            'boil_time': 'Boil time (min)',
             'yeast_amount': 'Packets / vials',
         }
         widgets = {
@@ -25,6 +26,7 @@ class RecipeForm(forms.ModelForm):
             'batch_size': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': '0.01'}),
             'batch_unit': forms.Select(attrs={'class': 'form-select'}),
             'efficiency': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.1', 'min': '1', 'max': '100'}),
+            'boil_time': forms.NumberInput(attrs={'class': 'form-control'}),
             'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
             'notes': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
             'yeast': forms.Select(attrs={'class': 'form-select', 'aria-label': 'Yeast'}),

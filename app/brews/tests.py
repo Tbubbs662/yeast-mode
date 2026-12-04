@@ -1805,3 +1805,108 @@ class RecipeBatchSizeTest(RecipeFormPostMixin, TestCase):
         recipe = Recipe.objects.create(name='Pale Ale', owner=self.user)
         response = self.client.get(self.reverse('recipe_detail', args=[recipe.pk]))
         self.assertContains(response, self.tile('—'), html=True)
+
+
+class RecipeEstimatesTest(TestCase):
+    """OG, FG, ABV, IBU and SRM estimates for a recipe (#38)."""
+
+    REFERENCE = {'og': Decimal('1.061'), 'fg': Decimal('1.015'), 'abv': 6.04, 'ibu': 36, 'srm': Decimal('8.2')}
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(username='brewer', password='brewer-pass-123')
+        grain = lambda name, **kw: Grain.objects.create(name=name, **kw)
+        cls.two_row = grain('Test Two-row', potential_gravity=Decimal('1.037'), color_lovibond=Decimal('2'))
+        cls.c40 = grain('Test Crystal 40', potential_gravity=Decimal('1.034'), color_lovibond=Decimal('40'))
+        cls.no_color = grain('Test No color', potential_gravity=Decimal('1.037'))
+        cls.no_potential = grain('Test No potential', color_lovibond=Decimal('2'))
+        cls.hop_a = Hop.objects.create(name='Test Hop A', alpha_acid_min=Decimal('9'), alpha_acid_max=Decimal('11'))
+        cls.hop_b = Hop.objects.create(name='Test Hop B', alpha_acid_min=Decimal('5.5'), alpha_acid_max=Decimal('6.5'))
+        cls.hop_no_alpha = Hop.objects.create(name='Test Hop no alpha')
+        cls.yeast = Yeast.objects.create(name='Test Yeast', attenuation_min=Decimal('74'), attenuation_max=Decimal('78'))
+        cls.yeast_none = Yeast.objects.create(name='Test Yeast no attenuation')
+        cls.honey = Adjunct.objects.create(name='Test Honey', fermentable=True)
+
+    def estimates(self, metric=False, grains=None, hops=None, adjuncts=(), **recipe_fields):
+        from brews.calculations import recipe_estimates # type: ignore
+        fields = dict(name='Ref', owner=self.user, batch_size=Decimal('5'), batch_unit='gal',
+                      efficiency=Decimal('75'), boil_time=60, yeast=self.yeast)
+        if metric:
+            fields.update(batch_size=Decimal('18.93'), batch_unit='L')
+        fields.update(recipe_fields)
+        recipe = Recipe.objects.create(**fields)
+        if grains is None:
+            grains = ([(self.two_row, '4.54', 'kg'), (self.c40, '453.59', 'g')] if metric
+                      else [(self.two_row, '10', 'lb'), (self.c40, '16', 'oz')])
+        if hops is None:
+            hops = ([(self.hop_a, '28.35', 'g', 'boil', 60), (self.hop_b, '14.17', 'g', 'boil', 15)] if metric
+                    else [(self.hop_a, '1', 'oz', 'boil', 60), (self.hop_b, '0.5', 'oz', 'boil', 15)])
+        for g, amount, unit in grains:
+            RecipeGrain.objects.create(recipe=recipe, grain=g, amount=Decimal(amount), unit=unit)
+        for h, amount, unit, use, time in hops:
+            RecipeHop.objects.create(recipe=recipe, hop=h, amount=Decimal(amount), unit=unit, use=use, time=time)
+        for a in adjuncts:
+            RecipeAdjunct.objects.create(recipe=recipe, adjunct=a, amount=Decimal('1'), unit='lb')
+        return recipe_estimates(recipe)
+
+    def expect(self, got, **changes):
+        self.assertEqual(got, {**self.REFERENCE, **changes})
+
+    def base_hops(self):
+        return [(self.hop_a, '1', 'oz', 'boil', 60), (self.hop_b, '0.5', 'oz', 'boil', 15)]
+
+    def test_reference_recipe_imperial(self):
+        got = self.estimates()
+        self.expect(got)
+        self.assertIsInstance(got['og'], Decimal)
+        self.assertIsInstance(got['fg'], Decimal)
+        self.assertIsInstance(got['srm'], Decimal)
+        self.assertIsInstance(got['ibu'], int)
+
+    def test_reference_recipe_metric(self):
+        self.expect(self.estimates(metric=True))
+
+    def test_whirlpool_and_dry_hop_add_nothing(self):
+        self.expect(self.estimates(hops=self.base_hops() + [
+            (self.hop_a, '2', 'oz', 'whirlpool', 20), (self.hop_b, '2', 'oz', 'dry_hop', 3)]))
+
+    def test_boil_hop_without_time_uses_boil_time(self):
+        self.expect(self.estimates(hops=[(self.hop_a, '1', 'oz', 'boil', None), (self.hop_b, '0.5', 'oz', 'boil', 15)]))
+
+    def test_no_hops_gives_zero_ibu(self):
+        self.expect(self.estimates(hops=[]), ibu=0)
+
+    # None rules
+    def test_no_batch_size_gives_all_none(self):
+        self.assertEqual(self.estimates(batch_size=None), dict.fromkeys(self.REFERENCE))
+
+    def test_no_efficiency(self):
+        self.expect(self.estimates(efficiency=None), og=None, fg=None, abv=None, ibu=None)
+
+    def test_no_grains(self):
+        self.expect(self.estimates(grains=[]), og=None, fg=None, abv=None, ibu=None, srm=None)
+
+    def test_grain_without_potential(self):
+        got = self.estimates(grains=[(self.two_row, '10', 'lb'), (self.no_potential, '1', 'lb')])
+        self.assertEqual([got[k] for k in ('og', 'fg', 'abv', 'ibu')], [None] * 4)
+        self.assertIsNotNone(got['srm'])
+
+    def test_fermentable_adjunct(self):
+        self.expect(self.estimates(adjuncts=[self.honey]), og=None, fg=None, abv=None, ibu=None)
+
+    def test_no_yeast(self):
+        self.expect(self.estimates(yeast=None), fg=None, abv=None)
+
+    def test_yeast_without_attenuation(self):
+        self.expect(self.estimates(yeast=self.yeast_none), fg=None, abv=None)
+
+    def test_boil_hop_without_alpha(self):
+        self.expect(self.estimates(hops=self.base_hops() + [(self.hop_no_alpha, '1', 'oz', 'boil', 60)]), ibu=None)
+
+    def test_no_hop_time_and_no_boil_time(self):
+        self.expect(self.estimates(boil_time=None, hops=[(self.hop_a, '1', 'oz', 'boil', None)]), ibu=None)
+
+    def test_grain_without_color(self):
+        got = self.estimates(grains=[(self.two_row, '10', 'lb'), (self.no_color, '1', 'lb')])
+        self.assertIsNone(got['srm'])
+        self.assertNotIn(None, [got[k] for k in ('og', 'fg', 'abv', 'ibu')])
