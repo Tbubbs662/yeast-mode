@@ -50,7 +50,12 @@
             {% if hop_schedule %}
                 <ul class="ingredient-list">
                     {% for item in hop_schedule %}
-                        <li><span class="qty">{{ item.quantity }}</span> <span class="name">{{ item.hop }}</span> <span class="meta">{{ item.schedule }}</span></li>
+                        <li>
+                            <span class="qty">{{ item.quantity }}</span> <span class="name"><a href="{% url 'hop_detail' item.hop.pk %}">{{ item.hop }}</a></span> <span class="meta">{{ item.schedule }}</span>
+                            {% with subs=item.hop.substitutes.all %}{% if subs %}
+                                <span class="meta w-100 text-wrap">Substitutes: {% for sub in subs %}<a href="{% url 'hop_detail' sub.pk %}">{{ sub }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</span>
+                            {% endif %}{% endwith %}
+                        </li>
                     {% endfor %}
                 </ul>
             {% else %}

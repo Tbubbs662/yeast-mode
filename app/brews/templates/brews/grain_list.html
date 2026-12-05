@@ -1,0 +1,28 @@
+{% extends "brews/base.html" %}
+
+{% block title %}YeastMode - Grains{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Ingredients</h1>
+        <p class="text-muted mb-0">{{ grains|length }} grain{{ grains|length|pluralize }}</p>
+    </div>
+</div>
+{% include "brews/partials/ingredient_tabs.html" %}
+<div class="card"><div class="table-responsive">
+    <table class="table mb-0">
+        <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Color</th><th scope="col">Potential gravity</th></tr></thead>
+        <tbody>
+            {% for grain in grains %}
+            <tr>
+                <td>{{ grain.name }}</td>
+                <td>{{ grain.get_grain_type_display|default:"—" }}</td>
+                <td>{% if grain.color_lovibond is None %}—{% else %}{{ grain.color_lovibond|floatformat:"-1" }} °L{% endif %}</td>
+                <td>{{ grain.potential_gravity|default_if_none:"—" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div></div>
+{% endblock %}

@@ -9,7 +9,7 @@ from django.urls import reverse # type: ignore
 from .attention import needs_attention
 from .calculations import estimates_for, recipe_estimates
 from .stats import dashboard_stats, monthly_activity
-from .models import ABV_FACTOR, BrewSession, Recipe, RecipeAdjunct, RecipeGrain, RecipeHop
+from .models import ABV_FACTOR, BrewSession, Grain, Hop, Recipe, RecipeAdjunct, RecipeGrain, RecipeHop, Yeast
 from .forms import RecipeForm, RecipeAdjunctFormSet, RecipeGrainFormSet, RecipeHopFormSet, BrewSessionForm
 from django.contrib.auth.forms import UserCreationForm # type: ignore
 from django.contrib.auth import login # type: ignore
@@ -101,7 +101,7 @@ def recipe_detail(request, pk):
     # queries however many line items the recipe has.
     recipes = Recipe.objects.select_related('yeast').prefetch_related(
         Prefetch('grain_bill', queryset=RecipeGrain.objects.select_related('grain')),
-        Prefetch('hop_additions', queryset=RecipeHop.objects.select_related('hop')),
+        Prefetch('hop_additions', queryset=RecipeHop.objects.select_related('hop').prefetch_related('hop__substitutes')),
         Prefetch('adjunct_additions', queryset=RecipeAdjunct.objects.select_related('adjunct')),
     )
     recipe = get_object_or_404(recipes, pk=pk, owner=request.user)
@@ -110,6 +110,23 @@ def recipe_detail(request, pk):
         'hop_schedule': sorted(recipe.hop_additions.all(), key=RecipeHop.schedule_key),
         'estimates': recipe_estimates(recipe),
     })
+
+@login_required
+def hop_list(request):
+    return render(request, 'brews/hop_list.html', {'hops': Hop.objects.all()})
+
+@login_required
+def hop_detail(request, pk):
+    hop = get_object_or_404(Hop, pk=pk)
+    return render(request, 'brews/hop_detail.html', {'hop': hop, 'substitutes': hop.substitutes.all()})
+
+@login_required
+def grain_list(request):
+    return render(request, 'brews/grain_list.html', {'grains': Grain.objects.all()})
+
+@login_required
+def yeast_list(request):
+    return render(request, 'brews/yeast_list.html', {'yeasts': Yeast.objects.all()})
 
 # Ingredient sections on the recipe form, in brewing order:
 # (formset prefix, formset class, heading, add-button label, help text)

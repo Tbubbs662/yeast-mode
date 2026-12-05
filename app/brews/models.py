@@ -58,6 +58,8 @@ class Hop(models.Model):
     alpha_acid_max = percent_field('Typical high end of alpha acid, in %.')
     origin = models.CharField(max_length=100, blank=True)
     purpose = models.CharField(max_length=20, choices=PURPOSE_CHOICES, blank=True)
+    # A self link is two-way by default: adding Galaxy to Citra also adds Citra to Galaxy.
+    substitutes = models.ManyToManyField('self', blank=True)
 
     class Meta:
         ordering = ['name']

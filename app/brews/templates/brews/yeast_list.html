@@ -1,0 +1,30 @@
+{% extends "brews/base.html" %}
+
+{% block title %}YeastMode - Yeast{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Ingredients</h1>
+        <p class="text-muted mb-0">{{ yeasts|length }} yeast{{ yeasts|length|pluralize }}</p>
+    </div>
+</div>
+{% include "brews/partials/ingredient_tabs.html" %}
+<div class="card"><div class="table-responsive">
+    <table class="table mb-0">
+        <thead><tr><th scope="col">Name</th><th scope="col">Form</th><th scope="col">Attenuation</th><th scope="col">Temperature</th><th scope="col">Flocculation</th><th scope="col">Alcohol tolerance</th></tr></thead>
+        <tbody>
+            {% for yeast in yeasts %}
+            <tr>
+                <td>{{ yeast.name }}</td>
+                <td>{{ yeast.get_form_display|default:"—" }}</td>
+                <td>{% include "brews/partials/range.html" with low=yeast.attenuation_min high=yeast.attenuation_max unit="%" %}</td>
+                <td>{% include "brews/partials/range.html" with low=yeast.temp_min high=yeast.temp_max unit=" °F" %}</td>
+                <td>{{ yeast.get_flocculation_display|default:"—" }}</td>
+                <td>{% if yeast.alcohol_tolerance is None %}—{% else %}{{ yeast.alcohol_tolerance|floatformat:"-1" }}% ABV{% endif %}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div></div>
+{% endblock %}
