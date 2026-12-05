@@ -705,7 +705,7 @@ class HopSubstitutesTest(TestCase):
         self.assertNotContains(response, 'No substitutes listed.')
 
     def test_hop_page_without_substitutes(self):
-        response = self.client.get(reverse('hop_detail', args=[Hop.objects.get(name='Saaz').pk]))
+        response = self.client.get(reverse('hop_detail', args=[Hop.objects.create(name='Homegrown').pk]))
         self.assertContains(response, 'No substitutes listed.')
 
     def test_unknown_hop_is_404(self):
@@ -714,7 +714,7 @@ class HopSubstitutesTest(TestCase):
     def test_recipe_page_links_hops_and_substitutes(self):
         recipe = Recipe.objects.create(name='IPA', owner=self.owner)
         RecipeHop.objects.create(recipe=recipe, hop=self.citra, amount=Decimal('1'))
-        RecipeHop.objects.create(recipe=recipe, hop=Hop.objects.get(name='Saaz'), amount=Decimal('1'))
+        RecipeHop.objects.create(recipe=recipe, hop=Hop.objects.create(name='Homegrown'), amount=Decimal('1'))
         response = self.client.get(f'/recipe/{recipe.pk}/')
         self.assertContains(response, f'<a href="/hops/{self.citra.pk}/">Citra</a>', html=True)
         self.assertContains(response, 'Substitutes:', count=1)
@@ -730,6 +730,42 @@ class HopSubstitutesTest(TestCase):
         with CaptureQueriesContext(connection) as three:
             self.client.get(f'/recipe/{recipe.pk}/')
         self.assertEqual(len(one), len(three))
+
+
+class SeedHopsAndSubstitutesTest(TestCase):
+    """The 0017 data migration that seeds more hops and substitute pairs."""
+
+    def setUp(self):
+        self.migration = importlib.import_module('brews.migrations.0017_seed_hops_and_substitutes')
+
+    def test_hand_made_hop_with_new_name_keeps_its_values(self):
+        Hop.objects.filter(name='Ella').update(origin='Tasmania', description='', alpha_acid_min=None)
+        self.migration.seed_hops(django_apps, None)
+        self.assertEqual(Hop.objects.filter(name='Ella').count(), 1)
+        ella = Hop.objects.get(name='Ella')
+        self.assertEqual(ella.origin, 'Tasmania')
+        self.assertEqual(ella.alpha_acid_min, Decimal('15.5'))
+        self.assertEqual(ella.description, 'Floral when used early, tropical when dry hopped.')
+
+    def test_user_links_survive_and_missing_hops_are_skipped(self):
+        cascade, saaz = Hop.objects.get(name='Cascade'), Hop.objects.get(name='Saaz')
+        cascade.substitutes.add(saaz)
+        # Fuggle is in three pairs; the migration doesn't recreate old seeded hops.
+        Hop.objects.filter(name='Fuggle').delete()
+        self.migration.seed_hops(django_apps, None)
+        self.assertIn(saaz, cascade.substitutes.all())
+        self.assertIn(Hop.objects.get(name='Amarillo'), cascade.substitutes.all())
+        self.assertFalse(Hop.objects.filter(name='Fuggle').exists())
+
+    def test_rerun_changes_nothing(self):
+        def snapshot():
+            return (
+                list(Hop.objects.order_by('pk').values_list('pk', 'name', 'alpha_acid_min', 'alpha_acid_max', 'origin', 'purpose', 'description')),
+                sorted(Hop.substitutes.through.objects.values_list('from_hop', 'to_hop')),
+            )
+        before = snapshot()
+        self.migration.seed_hops(django_apps, None)
+        self.assertEqual(snapshot(), before)
 
 
 class IngredientListPagesTest(TestCase):
