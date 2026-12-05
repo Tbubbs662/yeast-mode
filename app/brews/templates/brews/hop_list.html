@@ -1,0 +1,28 @@
+{% extends "brews/base.html" %}
+
+{% block title %}YeastMode - Hops{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Ingredients</h1>
+        <p class="text-muted mb-0">{{ hops|length }} hop{{ hops|length|pluralize }}</p>
+    </div>
+</div>
+{% include "brews/partials/ingredient_tabs.html" %}
+<div class="card"><div class="table-responsive">
+    <table class="table mb-0">
+        <thead><tr><th scope="col">Name</th><th scope="col">Purpose</th><th scope="col">Alpha acid</th><th scope="col">Origin</th></tr></thead>
+        <tbody>
+            {% for hop in hops %}
+            <tr>
+                <td><a href="{% url 'hop_detail' hop.pk %}">{{ hop.name }}</a></td>
+                <td>{{ hop.get_purpose_display|default:"—" }}</td>
+                <td>{% include "brews/partials/range.html" with low=hop.alpha_acid_min high=hop.alpha_acid_max unit="%" %}</td>
+                <td>{{ hop.origin|default:"—" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div></div>
+{% endblock %}

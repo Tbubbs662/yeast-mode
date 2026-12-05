@@ -38,6 +38,9 @@
                         <a class="nav-link {% if current == 'brew_history' %}active{% endif %}" href="{% url 'brew_history' %}">
                             <i class="bi bi-clock-history me-1"></i>History
                         </a>
+                        <a class="nav-link{% if current == 'hop_list' or current == 'hop_detail' or current == 'grain_list' or current == 'yeast_list' %} active{% endif %}" href="{% url 'hop_list' %}">
+                            <i class="bi bi-basket me-1"></i>Ingredients
+                        </a>
                         {# Logging out changes state, so it's a POST with a CSRF token. #}
                         <form method="post" action="{% url 'logout' %}" class="nav-logout">
                             {% csrf_token %}

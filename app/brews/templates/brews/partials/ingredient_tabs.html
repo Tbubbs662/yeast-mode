@@ -1,0 +1,7 @@
+{% with current=request.resolver_match.url_name %}
+<nav class="nav nav-pills mb-3" aria-label="Ingredient lists">
+    <a class="nav-link{% if current == 'hop_list' %} active{% endif %}" href="{% url 'hop_list' %}"{% if current == 'hop_list' %} aria-current="page"{% endif %}>Hops</a>
+    <a class="nav-link{% if current == 'grain_list' %} active{% endif %}" href="{% url 'grain_list' %}"{% if current == 'grain_list' %} aria-current="page"{% endif %}>Grains</a>
+    <a class="nav-link{% if current == 'yeast_list' %} active{% endif %}" href="{% url 'yeast_list' %}"{% if current == 'yeast_list' %} aria-current="page"{% endif %}>Yeast</a>
+</nav>
+{% endwith %}

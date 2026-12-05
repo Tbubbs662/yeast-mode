@@ -1,0 +1,33 @@
+{% extends "brews/base.html" %}
+
+{% block title %}YeastMode - {{ hop.name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <a href="{% url 'hop_list' %}" class="back-link"><i class="bi bi-arrow-left"></i> Hops</a>
+        <h1>{{ hop.name }}</h1>
+    </div>
+</div>
+
+<div class="stat-grid mb-4">
+    <div class="stat"><span class="stat-label">Purpose</span><span class="stat-value">{{ hop.get_purpose_display|default:"—" }}</span></div>
+    <div class="stat"><span class="stat-label">Origin</span><span class="stat-value">{{ hop.origin|default:"—" }}</span></div>
+    <div class="stat"><span class="stat-label">Alpha acid</span><span class="stat-value">{% include "brews/partials/range.html" with low=hop.alpha_acid_min high=hop.alpha_acid_max unit="%" %}</span></div>
+</div>
+
+{% if hop.description %}<p>{{ hop.description }}</p>{% endif %}
+
+<div class="card"><div class="card-body">
+    <h3 class="ingredient-card-title"><i class="bi bi-arrow-left-right"></i>Substitutes</h3>
+    {% if substitutes %}
+        <ul class="ingredient-list">
+            {% for sub in substitutes %}
+                <li><span class="name"><a href="{% url 'hop_detail' sub.pk %}">{{ sub.name }}</a></span> <span class="meta">{{ sub.origin|default:"—" }} · {% include "brews/partials/range.html" with low=sub.alpha_acid_min high=sub.alpha_acid_max unit="% alpha" %}</span></li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="ingredient-empty">No substitutes listed.</p>
+    {% endif %}
+</div></div>
+{% endblock %}

@@ -23,4 +23,8 @@ urlpatterns = [
     path('session/<int:pk>/edit/', views.session_edit, name='session_edit'),
     path('session/<int:pk>/delete/', views.session_delete, name='session_delete'),
     path('session/<int:pk>/status/', views.session_status, name='session_status'),
+    path('hops/', views.hop_list, name='hop_list'),
+    path('hops/<int:pk>/', views.hop_detail, name='hop_detail'),
+    path('grains/', views.grain_list, name='grain_list'),
+    path('yeasts/', views.yeast_list, name='yeast_list'),
 ]

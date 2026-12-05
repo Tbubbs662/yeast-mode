@@ -5,6 +5,7 @@ from django.core.management.base import CommandError # type: ignore
 from django.test import override_settings # type: ignore
 import importlib
 from datetime import date
+from django.urls import reverse # type: ignore
 
 from django.apps import apps as django_apps # type: ignore
 from decimal import Decimal
@@ -627,7 +628,8 @@ class RecipeDetailIngredientsTest(TestCase):
 
         response = self.client.get(self.url)
         self.assertContains(response, '<span class="qty">10 lb</span><span class="name">2-Row Pale Malt</span>', html=True)
-        self.assertContains(response, '<span class="qty">1.5 oz</span><span class="name">Cascade</span><span class="meta">Boil, 60 min</span>', html=True)
+        cascade = Hop.objects.get(name='Cascade')
+        self.assertContains(response, f'<span class="qty">1.5 oz</span><span class="name"><a href="/hops/{cascade.pk}/">Cascade</a></span><span class="meta">Boil, 60 min</span>', html=True)
         self.assertContains(response, '<span class="qty">2 lb</span><span class="name">Honey</span><span class="meta">Secondary</span>', html=True)
         self.assertContains(response, '<span class="qty">1 pack</span><span class="name">SafAle US-05</span>', html=True)
         self.assertNotContains(response, 'added yet')
@@ -672,6 +674,144 @@ class RecipeDetailIngredientsTest(TestCase):
         with CaptureQueriesContext(connection) as four_each:
             self.client.get(self.url)
         self.assertEqual(len(one_each), len(four_each))
+
+
+class HopSubstitutesTest(TestCase):
+    """Hop substitutes, the hop page, and substitutes on the recipe page."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username='brewer', password='brewer123')
+        self.client.force_login(self.owner)
+        self.citra = Hop.objects.get(name='Citra')
+        self.galaxy = Hop.objects.get(name='Galaxy')
+        self.mosaic = Hop.objects.get(name='Mosaic')
+        self.citra.substitutes.add(self.galaxy, self.mosaic)
+
+    def test_substitutes_work_both_ways(self):
+        self.assertIn(self.citra, self.galaxy.substitutes.all())
+        self.assertNotIn(Hop.objects.get(name='Saaz'), self.citra.substitutes.all())
+
+    def test_admin_edits_substitutes(self):
+        from brews.admin import HopAdmin
+        self.assertIn('substitutes', HopAdmin.filter_horizontal)
+
+    def test_hop_page_shows_details_and_substitutes(self):
+        response = self.client.get(reverse('hop_detail', args=[self.citra.pk]))
+        self.assertContains(response, '<h1>Citra</h1>', html=True)
+        self.assertContains(response, 'United States')
+        self.assertContains(response, '11–13%')
+        self.assertContains(response, f'<a href="/hops/{self.galaxy.pk}/">Galaxy</a>', html=True)
+        self.assertContains(response, 'Australia')
+        self.assertNotContains(response, 'No substitutes listed.')
+
+    def test_hop_page_without_substitutes(self):
+        response = self.client.get(reverse('hop_detail', args=[Hop.objects.create(name='Homegrown').pk]))
+        self.assertContains(response, 'No substitutes listed.')
+
+    def test_unknown_hop_is_404(self):
+        self.assertEqual(self.client.get('/hops/999999/').status_code, 404)
+
+    def test_recipe_page_links_hops_and_substitutes(self):
+        recipe = Recipe.objects.create(name='IPA', owner=self.owner)
+        RecipeHop.objects.create(recipe=recipe, hop=self.citra, amount=Decimal('1'))
+        RecipeHop.objects.create(recipe=recipe, hop=Hop.objects.create(name='Homegrown'), amount=Decimal('1'))
+        response = self.client.get(f'/recipe/{recipe.pk}/')
+        self.assertContains(response, f'<a href="/hops/{self.citra.pk}/">Citra</a>', html=True)
+        self.assertContains(response, 'Substitutes:', count=1)
+        self.assertContains(response, f'<a href="/hops/{self.galaxy.pk}/">Galaxy</a>', html=True)
+
+    def test_recipe_page_query_count_does_not_grow_with_substitutes(self):
+        recipe = Recipe.objects.create(name='IPA', owner=self.owner)
+        RecipeHop.objects.create(recipe=recipe, hop=self.citra, amount=Decimal('1'))
+        with CaptureQueriesContext(connection) as one:
+            self.client.get(f'/recipe/{recipe.pk}/')
+        RecipeHop.objects.create(recipe=recipe, hop=self.galaxy, amount=Decimal('1'))
+        RecipeHop.objects.create(recipe=recipe, hop=self.mosaic, amount=Decimal('1'))
+        with CaptureQueriesContext(connection) as three:
+            self.client.get(f'/recipe/{recipe.pk}/')
+        self.assertEqual(len(one), len(three))
+
+
+class SeedHopsAndSubstitutesTest(TestCase):
+    """The 0017 data migration that seeds more hops and substitute pairs."""
+
+    def setUp(self):
+        self.migration = importlib.import_module('brews.migrations.0017_seed_hops_and_substitutes')
+
+    def test_hand_made_hop_with_new_name_keeps_its_values(self):
+        Hop.objects.filter(name='Ella').update(origin='Tasmania', description='', alpha_acid_min=None)
+        self.migration.seed_hops(django_apps, None)
+        self.assertEqual(Hop.objects.filter(name='Ella').count(), 1)
+        ella = Hop.objects.get(name='Ella')
+        self.assertEqual(ella.origin, 'Tasmania')
+        self.assertEqual(ella.alpha_acid_min, Decimal('15.5'))
+        self.assertEqual(ella.description, 'Floral when used early, tropical when dry hopped.')
+
+    def test_user_links_survive_and_missing_hops_are_skipped(self):
+        cascade, saaz = Hop.objects.get(name='Cascade'), Hop.objects.get(name='Saaz')
+        cascade.substitutes.add(saaz)
+        # Fuggle is in three pairs; the migration doesn't recreate old seeded hops.
+        Hop.objects.filter(name='Fuggle').delete()
+        self.migration.seed_hops(django_apps, None)
+        self.assertIn(saaz, cascade.substitutes.all())
+        self.assertIn(Hop.objects.get(name='Amarillo'), cascade.substitutes.all())
+        self.assertFalse(Hop.objects.filter(name='Fuggle').exists())
+
+    def test_rerun_changes_nothing(self):
+        def snapshot():
+            return (
+                list(Hop.objects.order_by('pk').values_list('pk', 'name', 'alpha_acid_min', 'alpha_acid_max', 'origin', 'purpose', 'description')),
+                sorted(Hop.substitutes.through.objects.values_list('from_hop', 'to_hop')),
+            )
+        before = snapshot()
+        self.migration.seed_hops(django_apps, None)
+        self.assertEqual(snapshot(), before)
+
+
+class IngredientListPagesTest(TestCase):
+    """The hop, grain and yeast list pages."""
+
+    def setUp(self):
+        self.client.force_login(User.objects.create_user(username='brewer', password='brewer123'))
+
+    def test_pages_require_login(self):
+        self.client.logout()
+        for url in ['/hops/', f'/hops/{Hop.objects.first().pk}/', '/grains/', '/yeasts/']:
+            with self.subTest(url=url):
+                self.assertRedirects(self.client.get(url), f'/login/?next={url}', fetch_redirect_response=False)
+
+    def test_hop_list_links_each_hop(self):
+        response = self.client.get(reverse('hop_list'))
+        cascade = Hop.objects.get(name='Cascade')
+        self.assertContains(response, f'<a href="/hops/{cascade.pk}/">Cascade</a>', html=True)
+        self.assertContains(response, '4.5–7%')
+
+    def test_grain_list(self):
+        response = self.client.get(reverse('grain_list'))
+        self.assertContains(response, '2-Row Pale Malt')
+        self.assertContains(response, '1.037')
+
+    def test_yeast_list_shows_blank_values_as_dash(self):
+        response = self.client.get(reverse('yeast_list'))
+        self.assertContains(response, 'Imperial A38 Juice')
+        self.assertContains(response, '72–76%')
+        # Wine yeasts have no attenuation or flocculation.
+        self.assertContains(response, '—')
+
+    def test_tabs_link_the_three_lists(self):
+        for url in ['/hops/', '/grains/', '/yeasts/']:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                for target in ['/hops/', '/grains/', '/yeasts/']:
+                    self.assertContains(response, f'href="{target}"')
+
+    def test_navbar_ingredients_link_active_on_ingredient_pages(self):
+        ingredients_link = '<a class="nav-link active" href="/hops/">'
+        self.assertNotContains(self.client.get('/dashboard/'), ingredients_link)
+        self.assertContains(self.client.get('/dashboard/'), 'href="/hops/"')
+        for url in ['/hops/', f'/hops/{Hop.objects.first().pk}/', '/grains/', '/yeasts/']:
+            with self.subTest(url=url):
+                self.assertContains(self.client.get(url), ingredients_link)
 
 
 class CacheBustingStaticFilesStorageTest(TestCase):

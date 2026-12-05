@@ -6,6 +6,7 @@ class HopAdmin(admin.ModelAdmin):
     list_display = ['name', 'purpose', 'alpha_acid_min', 'alpha_acid_max', 'origin']
     list_filter = ['purpose', 'origin']
     search_fields = ['name']
+    filter_horizontal = ['substitutes']
 
 @admin.register(Grain)
 class GrainAdmin(admin.ModelAdmin):
