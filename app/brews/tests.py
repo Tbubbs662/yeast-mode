@@ -182,6 +182,38 @@ class IngredientPropertiesTest(TestCase):
             Hop(name='Bad', alpha_acid_max=Decimal('101')).full_clean()
 
 
+class SeedCommonYeastsTest(TestCase):
+    """The 0015 data migration that seeds common yeast strains."""
+
+    def setUp(self):
+        self.migration = importlib.import_module('brews.migrations.0015_seed_common_yeasts')
+
+    def test_existing_yeast_keeps_edits_and_corrects_old_seed(self):
+        # 0010 seeded S-04 as 72-78 %, 59-68 °F; the spec sheet says 74-82 %, 64-79 °F.
+        Yeast.objects.filter(name='SafAle S-04').update(
+            attenuation_min=Decimal('70'), temp_min=None, temp_max=68, description='My notes')
+        self.migration.seed_yeasts(django_apps, None)
+        s04 = Yeast.objects.get(name='SafAle S-04')
+        self.assertEqual(s04.attenuation_min, Decimal('70'))
+        self.assertEqual((s04.temp_min, s04.temp_max), (64, 79))
+        self.assertEqual(s04.description, 'My notes')
+
+    def test_hand_made_yeast_with_new_name_keeps_its_values(self):
+        Yeast.objects.filter(name='Imperial A01 House').update(
+            description='Mine', temp_min=61, flocculation='')
+        self.migration.seed_yeasts(django_apps, None)
+        house = Yeast.objects.get(name='Imperial A01 House')
+        self.assertEqual((house.description, house.temp_min), ('Mine', 61))
+        self.assertEqual(house.flocculation, Yeast.HIGH)
+
+    def test_missing_yeast_is_created(self):
+        Yeast.objects.filter(name='Imperial L17 Harvest').delete()
+        self.migration.seed_yeasts(django_apps, None)
+        harvest = Yeast.objects.get(name='Imperial L17 Harvest')
+        self.assertEqual((harvest.temp_min, harvest.form), (50, Yeast.LIQUID))
+        self.assertEqual(harvest.description, 'Malty German lager strain.')
+
+
 class RecipeIngredientAmountTest(TestCase):
     def setUp(self):
         owner = User.objects.create_user(username='brewer', password='brewer123')
