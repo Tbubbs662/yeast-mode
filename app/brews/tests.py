@@ -768,6 +768,45 @@ class SeedHopsAndSubstitutesTest(TestCase):
         self.assertEqual(snapshot(), before)
 
 
+class SeedCommonGrainsTest(TestCase):
+    """The 0018 data migration that seeds common grains."""
+
+    def setUp(self):
+        self.migration = importlib.import_module('brews.migrations.0018_seed_common_grains')
+
+    def test_hand_made_grain_with_new_name_keeps_its_values(self):
+        Grain.objects.filter(name='Honey Malt').update(color_lovibond=Decimal('25'), potential_gravity=None, description='')
+        self.migration.seed_grains(django_apps, None)
+        self.assertEqual(Grain.objects.filter(name='Honey Malt').count(), 1)
+        honey = Grain.objects.get(name='Honey Malt')
+        self.assertEqual(honey.color_lovibond, Decimal('25'))
+        self.assertEqual(honey.potential_gravity, Decimal('1.037'))
+        self.assertEqual(honey.description, 'Intensely sweet, honey-like malt.')
+
+    def test_rerun_changes_nothing(self):
+        def snapshot():
+            return list(Grain.objects.order_by('pk').values_list(
+                'pk', 'name', 'color_lovibond', 'potential_gravity', 'grain_type', 'description'))
+        before = snapshot()
+        self.migration.seed_grains(django_apps, None)
+        self.assertEqual(snapshot(), before)
+
+    def test_rice_hulls_and_acidulated_malt_keep_an_og_estimate(self):
+        from brews.calculations import recipe_estimates # type: ignore
+        owner = User.objects.create_user(username='brewer', password='brewer123')
+
+        def og(*extra):
+            recipe = Recipe.objects.create(name='Pils', owner=owner, batch_size=Decimal('5'), batch_unit='gal', efficiency=Decimal('75'))
+            for name in ('2-Row Pale Malt',) + extra:
+                RecipeGrain.objects.create(recipe=recipe, grain=Grain.objects.get(name=name), amount=Decimal('10' if name == '2-Row Pale Malt' else '1'))
+            return recipe_estimates(recipe)['og']
+
+        base = og()
+        self.assertIsNotNone(base)
+        self.assertEqual(og('Rice Hulls'), base)  # no extract, so no change
+        self.assertGreater(og('Acidulated Malt'), base)
+
+
 class IngredientListPagesTest(TestCase):
     """The hop, grain and yeast list pages."""
 
