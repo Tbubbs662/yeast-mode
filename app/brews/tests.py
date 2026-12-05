@@ -807,6 +807,42 @@ class SeedCommonGrainsTest(TestCase):
         self.assertGreater(og('Acidulated Malt'), base)
 
 
+class SeedCometEclipseVerdantTest(TestCase):
+    """The 0019 data migration that adds Comet, Eclipse and LalBrew Verdant IPA."""
+
+    def setUp(self):
+        self.migration = importlib.import_module('brews.migrations.0019_seed_comet_eclipse_verdant')
+
+    def test_hand_made_entries_keep_their_values(self):
+        Hop.objects.filter(name='Comet').update(origin='Yakima', alpha_acid_min=None, description='')
+        Yeast.objects.filter(name='LalBrew Verdant IPA').update(temp_max=70, flocculation='')
+        self.migration.seed(django_apps, None)
+        self.assertEqual(Hop.objects.filter(name='Comet').count(), 1)
+        comet = Hop.objects.get(name='Comet')
+        self.assertEqual((comet.origin, comet.alpha_acid_min), ('Yakima', Decimal('8')))
+        self.assertEqual(comet.description, 'Wild, grassy American hop with citrus and tropical notes.')
+        verdant = Yeast.objects.get(name='LalBrew Verdant IPA')
+        self.assertEqual((verdant.temp_max, verdant.flocculation), (70, Yeast.MEDIUM))
+
+    def test_user_links_survive_and_missing_hops_are_skipped(self):
+        eclipse, citra = Hop.objects.get(name='Eclipse'), Hop.objects.get(name='Citra')
+        eclipse.substitutes.add(citra)
+        Hop.objects.filter(name='Vic Secret').delete()
+        self.migration.seed(django_apps, None)
+        self.assertEqual(set(eclipse.substitutes.values_list('name', flat=True)), {'Citra', 'Galaxy'})
+
+    def test_rerun_changes_nothing(self):
+        def snapshot():
+            return (
+                list(Hop.objects.order_by('pk').values_list('pk', 'name', 'alpha_acid_min', 'alpha_acid_max', 'origin', 'purpose', 'description')),
+                list(Yeast.objects.order_by('pk').values()),
+                sorted(Hop.substitutes.through.objects.values_list('from_hop', 'to_hop')),
+            )
+        before = snapshot()
+        self.migration.seed(django_apps, None)
+        self.assertEqual(snapshot(), before)
+
+
 class IngredientListPagesTest(TestCase):
     """The hop, grain and yeast list pages."""
 
