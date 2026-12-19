@@ -666,6 +666,19 @@ class RecipeDetailIngredientsTest(TestCase):
         response = self.client.get(self.url)
         self.assertContains(response, '<span class="qty">—</span><span class="name">Lalvin 71B</span>', html=True)
 
+    def test_batches_listed_in_number_order(self):
+        for n in (2, 10, 1, 3):
+            BrewSession.objects.create(recipe=self.recipe, batch_number=n, brew_date=date(2026, 1, 1))
+        first = BrewSession.objects.get(recipe=self.recipe, batch_number=1)
+        first.notes = 'edited'
+        first.save()
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(self.url)
+        html = response.content.decode()
+        positions = [html.index(f'Batch #{n}<') for n in (1, 2, 3, 10)]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(sum('FROM "brews_brewsession"' in q['sql'] for q in queries), 1)
+
     def test_query_count_does_not_grow_with_ingredients(self):
         self.add_ingredients(1)
         with CaptureQueriesContext(connection) as one_each:
