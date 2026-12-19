@@ -103,6 +103,7 @@ def recipe_detail(request, pk):
         Prefetch('grain_bill', queryset=RecipeGrain.objects.select_related('grain')),
         Prefetch('hop_additions', queryset=RecipeHop.objects.select_related('hop').prefetch_related('hop__substitutes')),
         Prefetch('adjunct_additions', queryset=RecipeAdjunct.objects.select_related('adjunct')),
+        Prefetch('sessions', queryset=BrewSession.objects.order_by('batch_number')),
     )
     recipe = get_object_or_404(recipes, pk=pk, owner=request.user)
     return render(request, 'brews/recipe_detail.html', {
